@@ -132,19 +132,23 @@ final class BigTypeCache {
         return BigTypeAssets(rowUnit: row.0, rowUnitSize: row.1, word: word.0, wordSize: word.1)
     }
 
-    /// Outline-only text via Core Text's stroke (one pass, no offset copies).
+    /// Outline-only text: eight offset copies with the glyphs punched out,
+    /// the same look the prototype draws per frame — done once here.
     private static func outlinedUnit(_ string: String) -> (Image, CGSize) {
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 76, weight: .black),
-            .strokeColor: UIColor.white,
-            .strokeWidth: 4.0,
-        ]
-        let str = NSAttributedString(string: string, attributes: attrs)
-        let size = str.size()
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.scale = 3
-        let ui = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in str.draw(at: .zero) }
-        return (Image(uiImage: ui).renderingMode(.template), size)
+        let text = Text(string).font(.system(size: 76, weight: .black))
+        let offsets: [(Double, Double)] = [(-1.5, 0), (1.5, 0), (0, -1.5), (0, 1.5), (-1, -1), (1, 1), (-1, 1), (1, -1)]
+        let view = ZStack {
+            ForEach(0..<offsets.count, id: \.self) { i in
+                text.foregroundStyle(.white).offset(x: offsets[i].0, y: offsets[i].1)
+            }
+            text.foregroundStyle(.black).blendMode(.destinationOut)
+        }
+        .compositingGroup()
+        .fixedSize()
+        let r = ImageRenderer(content: view)
+        r.scale = 3
+        let ui = r.uiImage ?? UIImage()
+        return (Image(uiImage: ui).renderingMode(.template), ui.size)
     }
 }
 

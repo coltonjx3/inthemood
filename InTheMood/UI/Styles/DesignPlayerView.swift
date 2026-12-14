@@ -64,9 +64,10 @@ struct DesignPlayerView: View {
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
-                        .frame(width: (Design.width - 48) * sx)
-                        .position(x: Design.width / 2 * sx, y: 140 * sy)
+                        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
+                        // Top-left row (over the source label), clear of the ⋯ button.
+                        .frame(width: (Design.width - 16 - 70) * sx, alignment: .leading)
+                        .position(x: (16 + (Design.width - 16 - 70) / 2) * sx, y: 84 * sy)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
