@@ -16,11 +16,14 @@ immediately switches to a track whose tempo + energy match.
     `ApplicationMusicPlayer`. **Apple Music subscription + paid Apple
     Developer membership required** (see setup below). Playback works on a
     real iPhone only, not the simulator.
-- **Pick a source** — Liked Songs / Library Songs, a playlist, or Everything.
-- **Vibe slider** — each track gets a 0–1 vibe score:
-  `0.5 × normalized tempo (60–180 BPM) + 0.5 × energy`. Releasing the slider
-  picks a near-match (with slight randomness, avoiding recent repeats) and
-  starts it right away.
+- **Whole library by default** — after connecting, the app loads
+  Everything (liked songs + all playlists, deduped). Narrow it from ⋯ →
+  Choose music.
+- **Tempo slider** — a big vertical slider from 60 BPM (bottom, chill) to
+  180 BPM (top, intense). Tracks are matched on tempo alone. Releasing the
+  slider picks a near-match (with slight randomness, avoiding recent
+  repeats) and starts it right away. The whole screen slows down and cools
+  off as you drag down, and speeds up and heats up as you crank it.
 - **Tempo/energy data** — Spotify deprecated its audio-features endpoint in
   Nov 2024, so features come from the free [ReccoBeats](https://reccobeats.com)
   API and are cached on disk. Spotify tracks are looked up by ID; Apple Music
