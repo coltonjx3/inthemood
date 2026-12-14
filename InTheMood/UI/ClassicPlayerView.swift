@@ -7,6 +7,7 @@ struct ClassicPlayerView: View {
     @Environment(ServiceSession.self) private var services
     @Environment(MoodSession.self) private var mood
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.screenShape) private var shape
 
     @Binding var showSourcePicker: Bool
     @State private var isDragging = false
@@ -14,42 +15,62 @@ struct ClassicPlayerView: View {
     private var nowPlaying: NowPlayingInfo? { mood.nowPlaying }
 
     var body: some View {
-        @Bindable var mood = mood
         let theme = VibeTheme(mood.sliderValue)
 
         ZStack {
             VibeBackground(value: mood.sliderValue, bpm: mood.beatBPM(isDragging: isDragging))
 
-            VStack(spacing: 0) {
-                topBar
-                Spacer(minLength: 8)
-                artwork(theme: theme)
-                trackInfo(theme: theme)
-                    .padding(.top, 20)
-                Spacer(minLength: 12)
-
-                HStack(alignment: .bottom, spacing: 12) {
-                    tempoReadout(theme: theme)
-                    TempoSliderView(value: $mood.sliderValue, isDragging: $isDragging,
-                                    dropTrigger: mood.dropCount) {
-                        Task { await mood.playNext() }
+            if shape.isPhone {
+                column(theme: theme, artSize: 250, sliderHeight: 340)
+            } else {
+                // Off a phone: the same column, at most 420 wide and centred,
+                // with the artwork and slider sized to the height there is.
+                GeometryReader { geo in
+                    let h = geo.size.height
+                    VStack(spacing: 0) {
+                        topBar
+                        column(theme: theme, artSize: min(250, max(110, h * 0.25)),
+                               sliderHeight: min(340, max(200, h * 0.42)), topBar: false)
+                            .frame(maxWidth: 420)
                     }
-                    .frame(width: 104)
+                    .frame(width: geo.size.width)
                 }
-                .frame(height: 340)
-                .padding(.horizontal, 24)
-
-                statusLine
-                    .frame(minHeight: 28)
-                    .padding(.top, 8)
             }
-            .padding(.bottom, 8)
-            .foregroundStyle(.white)
         }
         .animation(.easeInOut(duration: 0.4), value: theme.fontDesign == .rounded)
     }
 
     // MARK: - Pieces
+
+    private func column(theme: VibeTheme, artSize: CGFloat, sliderHeight: CGFloat,
+                        topBar showTopBar: Bool = true) -> some View {
+        @Bindable var mood = mood
+        return VStack(spacing: 0) {
+            if showTopBar { topBar }
+            Spacer(minLength: 8)
+            artwork(theme: theme, size: artSize)
+            trackInfo(theme: theme)
+                .padding(.top, 20)
+            Spacer(minLength: 12)
+
+            HStack(alignment: .bottom, spacing: 12) {
+                tempoReadout(theme: theme)
+                TempoSliderView(value: $mood.sliderValue, isDragging: $isDragging,
+                                dropTrigger: mood.dropCount) {
+                    Task { await mood.playNext() }
+                }
+                .frame(width: 104)
+            }
+            .frame(height: sliderHeight)
+            .padding(.horizontal, 24)
+
+            statusLine
+                .frame(minHeight: 28)
+                .padding(.top, 8)
+        }
+        .padding(.bottom, 8)
+        .foregroundStyle(.white)
+    }
 
     private var topBar: some View {
         HStack {
@@ -63,7 +84,7 @@ struct ClassicPlayerView: View {
         .padding(.top, 4)
     }
 
-    private func artwork(theme: VibeTheme) -> some View {
+    private func artwork(theme: VibeTheme, size: CGFloat) -> some View {
         let reduceMotion = reduceMotion
         return TimelineView(.animation(paused: reduceMotion || theme.shake == 0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
@@ -78,7 +99,7 @@ struct ClassicPlayerView: View {
                         .foregroundStyle(.white.opacity(0.85))
                 }
             }
-            .frame(width: 250, height: 250)
+            .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: 24 - 10 * theme.value, style: .continuous))
             .shadow(color: theme.accent.opacity(0.35 + 0.4 * theme.intensity),
                     radius: 18 + 22 * theme.intensity, y: 8)

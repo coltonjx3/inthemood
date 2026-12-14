@@ -3,8 +3,12 @@ import SwiftUI
 struct ConnectView: View {
     @Environment(ServiceSession.self) private var services
     @Environment(MoodSession.self) private var mood
+    @Environment(\.screenShape) private var shape
 
     @State private var isConnecting = false
+
+    /// Off a phone: one centred column; on a short screen, a tighter stack.
+    private var compact: Bool { shape == .compact }
 
     var body: some View {
         ZStack {
@@ -14,14 +18,14 @@ struct ConnectView: View {
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 16) {
+            VStack(spacing: compact ? 12 : 16) {
                 Spacer()
 
                 Image(systemName: "slider.horizontal.below.sun.max")
-                    .font(.system(size: 56))
+                    .font(.system(size: compact ? 46 : 56))
                     .foregroundStyle(.tint)
                 Text("In the Mood")
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .font(.system(size: compact ? 36 : 40, weight: .bold, design: .rounded))
                 Text("Your music, matched to your vibe.")
                     .foregroundStyle(.secondary)
 
@@ -77,8 +81,9 @@ struct ConnectView: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.7))
                 #endif
-                Spacer().frame(height: 28)
+                Spacer().frame(height: compact ? 16 : 28)
             }
+            .frame(maxWidth: shape.isPhone ? .infinity : 400)
             .foregroundStyle(.white)
         }
     }

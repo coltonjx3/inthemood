@@ -6,6 +6,7 @@ import SwiftUI
 struct LibraryLoadingView: View {
     @Environment(ServiceSession.self) private var services
     @Environment(MoodSession.self) private var mood
+    @Environment(\.screenShape) private var shape
 
     @State private var errorMessage: String?
     @State private var showSourcePicker = false
@@ -15,7 +16,7 @@ struct LibraryLoadingView: View {
         ZStack {
             VibeBackground(value: 0.25, bpm: 80)
 
-            VStack(spacing: 18) {
+            VStack(spacing: shape == .compact ? 14 : 18) {
                 if let errorMessage {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 40))
@@ -48,6 +49,7 @@ struct LibraryLoadingView: View {
                         .contentTransition(.opacity)
                 }
             }
+            .frame(maxWidth: shape.isPhone ? .infinity : 420)
             .foregroundStyle(.white)
         }
         .sheet(isPresented: $showSourcePicker) { SourcePickerView() }

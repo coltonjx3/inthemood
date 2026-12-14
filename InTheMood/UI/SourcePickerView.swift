@@ -3,28 +3,20 @@ import SwiftUI
 struct SourcePickerView: View {
     @Environment(ServiceSession.self) private var services
     @Environment(MoodSession.self) private var mood
+    @Environment(\.screenShape) private var shape
 
     @State private var loadingSource: LibrarySource?
     @State private var errorMessage: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    sourceRow(.likedSongs, icon: "heart.fill", tint: .pink,
-                              title: services.likedSongsTitle, subtitle: services.likedSongsSubtitle)
-                    sourceRow(.everything, icon: "square.stack.3d.up.fill", tint: .indigo,
-                              title: "Everything", subtitle: "\(services.likedSongsTitle) + all playlists")
-                }
-                Section("Playlists") {
-                    if services.isLoadingPlaylists && services.playlists.isEmpty {
-                        HStack {
-                            ProgressView()
-                            Text("Loading playlists…").foregroundStyle(.secondary)
-                        }
-                    }
-                    ForEach(services.playlists) { playlist in
-                        playlistRow(playlist)
+            Group {
+                if shape == .wide {
+                    wideLayout
+                } else {
+                    List {
+                        wholeLibrarySection
+                        playlistsSection
                     }
                 }
             }
@@ -55,6 +47,49 @@ struct SourcePickerView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
+            }
+        }
+    }
+
+    /// On a wide screen (a foldable opened up): the whole-library choices on
+    /// the left, playlists on the right — or one list if the sheet is narrow.
+    private var wideLayout: some View {
+        GeometryReader { geo in
+            if geo.size.width >= 640 {
+                HStack(spacing: 0) {
+                    List { wholeLibrarySection }
+                        .frame(width: min(380, geo.size.width * 0.42))
+                    Divider().ignoresSafeArea(edges: .bottom)
+                    List { playlistsSection }
+                }
+            } else {
+                List {
+                    wholeLibrarySection
+                    playlistsSection
+                }
+            }
+        }
+    }
+
+    private var wholeLibrarySection: some View {
+        Section {
+            sourceRow(.likedSongs, icon: "heart.fill", tint: .pink,
+                      title: services.likedSongsTitle, subtitle: services.likedSongsSubtitle)
+            sourceRow(.everything, icon: "square.stack.3d.up.fill", tint: .indigo,
+                      title: "Everything", subtitle: "\(services.likedSongsTitle) + all playlists")
+        }
+    }
+
+    private var playlistsSection: some View {
+        Section("Playlists") {
+            if services.isLoadingPlaylists && services.playlists.isEmpty {
+                HStack {
+                    ProgressView()
+                    Text("Loading playlists…").foregroundStyle(.secondary)
+                }
+            }
+            ForEach(services.playlists) { playlist in
+                playlistRow(playlist)
             }
         }
     }
