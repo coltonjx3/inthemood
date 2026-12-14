@@ -30,7 +30,7 @@ struct DesignPlayerView: View {
             let sy = geo.size.height / Design.height
 
             ZStack(alignment: .topLeading) {
-                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 75, paused: reduceMotion)) { timeline in  // ≤ 60 fps on 120 Hz screens
                     let frame = makeFrame(date: timeline.date)
                     Canvas(opaque: true, rendersAsynchronously: true) { context, size in
                         context.scaleBy(x: size.width / Design.width, y: size.height / Design.height)
@@ -94,11 +94,13 @@ struct DesignPlayerView: View {
             state.step(date: date, v: v, bpm: mood.beatBPM(isDragging: isDragging),
                        songBeat: mood.beatPosition(at: date), playing: playing, style: style, travel: travel)
         }
-        return DesignFrame(s: state, v: v, live: !reduceMotion,
+        var frame = DesignFrame(s: state, v: v, live: !reduceMotion,
                            source: services.source?.title ?? "In the Mood",
                            title: Self.short(mood.nowPlaying?.name ?? "Press and hold to start"),
                            artist: mood.nowPlaying?.artist ?? (mood.isPreparing ? "Reading your library…" : "Your whole library"),
                            playing: playing)
+        if style == .bigType { frame.bigType = BigTypeCache.shared.assets(v: v) }
+        return frame
     }
 
     /// Canvas text can't line-limit, so keep long titles to about two lines.
@@ -261,21 +263,54 @@ struct DesignPlayerView: View {
 }
 
 #if DEBUG
-/// Debug-only frame stats, printed every 3 s with `-perfLog`.
-final class PerfLog {
+/// Debug-only frame stats, logged every 3 s with `-perfLog`: how often the
+/// display link fires and how late (main-thread hitches), and how many
+/// canvas frames were drawn and how long drawing took.
+final class PerfLog: NSObject {
     static let shared = PerfLog()
     private let on = ProcessInfo.processInfo.arguments.contains("-perfLog")
-    private var start = CACurrentMediaTime(), frames = 0, total = 0.0, worst = 0.0
+    private let lock = NSLock()
+    private var style = ""
+    private var start = CACurrentMediaTime(), draws = 0, total = 0.0, worst = 0.0
+    private var link: CADisplayLink?
+    private var ticks = 0, late = 0, lastTick = 0.0, worstGap = 0.0
 
     func record(style: PlayerStyle, draw: Double) {
         guard on else { return }
-        frames += 1; total += draw; worst = max(worst, draw)
-        let now = CACurrentMediaTime()
-        if now - start >= 3 {
-            NSLog("%@", String(format: "PERF %@ fps=%.1f draw_avg=%.2fms draw_max=%.2fms",
-                         style.rawValue, Double(frames) / (now - start), total / Double(frames) * 1000, worst * 1000))
-            start = now; frames = 0; total = 0; worst = 0
+        lock.lock(); defer { lock.unlock() }
+        self.style = style.rawValue
+        draws += 1; total += draw; worst = max(worst, draw)
+        if link == nil {
+            DispatchQueue.main.async { self.startLink() }
         }
+    }
+
+    private func startLink() {
+        guard link == nil else { return }
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        let now = l.timestamp
+        if lastTick > 0 {
+            let gap = now - lastTick
+            worstGap = max(worstGap, gap)
+            if gap > 1.5 / 60 { late += Int((gap * 60).rounded()) - 1 }
+        }
+        lastTick = now
+        ticks += 1
+        let t = CACurrentMediaTime()
+        guard t - start >= 3 else { return }
+        lock.lock()
+        let span = t - start
+        NSLog("%@", String(format: "PERF %@ link=%.1f/s dropped=%d worst_gap=%.0fms canvas=%.1f/s draw_avg=%.2fms draw_max=%.2fms",
+                           style, Double(ticks) / span, late, worstGap * 1000, Double(draws) / span,
+                           draws > 0 ? total / Double(draws) * 1000 : 0, worst * 1000))
+        start = t; draws = 0; total = 0; worst = 0; ticks = 0; late = 0; worstGap = 0
+        lock.unlock()
     }
 }
 #endif

@@ -89,6 +89,65 @@ enum DesignStyles {
 
 // MARK: - 06 Big Type
 
+/// Pre-rendered type for 06. Re-laying-out and rasterising 200-pt text (and
+/// eight offset copies per outlined row) every frame is what made it lag, so
+/// the word and the outlined row unit are rendered once per look and then
+/// only moved, scaled and tinted per frame.
+struct BigTypeAssets {
+    /// Outlined "MOOD " unit, white; tinted when drawn.
+    let rowUnit: Image
+    let rowUnitSize: CGSize
+    /// The headline word at 200 pt, white; tinted when drawn.
+    let word: Image
+    let wordSize: CGSize
+}
+
+@MainActor
+final class BigTypeCache {
+    static let shared = BigTypeCache()
+    private var rows: [String: (Image, CGSize)] = [:]
+    private var words: [String: (Image, CGSize)] = [:]
+
+    func assets(v: Double) -> BigTypeAssets {
+        let mood = BigTypeLook.mood(v).uppercased()
+        let row = rows[mood] ?? {
+            let r = Self.outlinedUnit(mood + " ")
+            rows[mood] = r
+            return r
+        }()
+        let weight = BigTypeLook.weight(100 + 900 * v), width = BigTypeLook.width(151 - 96 * v)
+        let trackStep = (v * 10).rounded() / 10
+        let key = "\(mood)|\(weight)|\(width)|\(trackStep)"
+        let word = words[key] ?? {
+            if words.count > 80 { words.removeAll() }
+            let text = Text(mood).font(.system(size: 200, weight: weight).width(width))
+                .tracking((0.04 - 0.07 * trackStep) * 200).foregroundStyle(.white)
+            let r = ImageRenderer(content: text.fixedSize())
+            r.scale = 3
+            let ui = r.uiImage ?? UIImage()
+            let w = (Image(uiImage: ui).renderingMode(.template), ui.size)
+            words[key] = w
+            return w
+        }()
+        return BigTypeAssets(rowUnit: row.0, rowUnitSize: row.1, word: word.0, wordSize: word.1)
+    }
+
+    /// Outline-only text via Core Text's stroke (one pass, no offset copies).
+    private static func outlinedUnit(_ string: String) -> (Image, CGSize) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 76, weight: .black),
+            .strokeColor: UIColor.white,
+            .strokeWidth: 4.0,
+        ]
+        let str = NSAttributedString(string: string, attributes: attrs)
+        let size = str.size()
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 3
+        let ui = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in str.draw(at: .zero) }
+        return (Image(uiImage: ui).renderingMode(.template), size)
+    }
+}
+
 enum BigTypeLook {
     static let bg: [RGB] = [(11, 16, 32), (58, 20, 92), (255, 84, 20)]
     static let inkStops: [RGB] = [(201, 210, 255), (255, 240, 222), (255, 244, 230)]
@@ -141,7 +200,6 @@ extension DesignStyles {
         let kick = d < 0.45 && f.live ? 1 - d / 0.45 : 0
         let flip = v >= 0.9
         let ink = BigTypeLook.ink(v), bgSolid = BigTypeLook.bgSolid(v)
-        let mood = BigTypeLook.mood(v)
 
         // Background
         if flip {
@@ -152,9 +210,12 @@ extension DesignStyles {
         }
 
         // Scrolling outlined mood rows
-        let line = String(repeating: mood.uppercased() + " ", count: 8)
-        let rowText = Text(line).font(.system(size: 76, weight: .black))
+        let assets = f.bigType
+        let unit: GraphicsContext.ResolvedImage? = assets.map {
+            var r = g.resolve($0.rowUnit); r.shading = .color(ink); return r
+        }
         for (i, y) in [196.0, 292, 388, 484, 664].enumerated() {
+            guard let unit, let assets else { break }
             let dir: Double = i % 2 == 1 ? 1 : -1
             let tx = -520 + sin(s.phase * 0.5 + Double(i) * 1.7) * 380 * dir
             var row = g
@@ -163,31 +224,32 @@ extension DesignStyles {
             row.translateBy(x: tx, y: cy)
             row.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-14 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
             row.translateBy(x: 0, y: -cy)
-            row.drawLayer { layer in
-                let r = layer.resolve(rowText.foregroundStyle(ink))
-                for (ox, oy) in [(-1.5, 0.0), (1.5, 0), (0, -1.5), (0, 1.5), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
-                    layer.draw(r, at: CGPoint(x: ox, y: y + oy), anchor: .topLeading)
-                }
-                var cut = layer
-                cut.blendMode = .destinationOut
-                cut.draw(layer.resolve(rowText.foregroundStyle(.black)), at: CGPoint(x: 0, y: y), anchor: .topLeading)
+            let uw = assets.rowUnitSize.width
+            // Only the copies that can be on screen.
+            let first = max(0, Int(floor((-tx - 120) / uw)))
+            let last = Int(ceil((Design.width - tx + 120) / uw))
+            for k in first...max(first, last) {
+                row.draw(unit, in: CGRect(origin: CGPoint(x: Double(k) * uw, y: y), size: assets.rowUnitSize))
             }
         }
 
         // The number
         let size = 150 + 50 * v
-        let numFont = Font.system(size: size, weight: BigTypeLook.weight(100 + 900 * v))
-            .width(BigTypeLook.width(151 - 96 * v))
         var n = g
         let cx = 201.0, cy = 405.0
         n.translateBy(x: cx + sin(s.time * 86) * top * 3, y: cy + cos(s.time * 63) * top * 3)
         n.scaleBy(x: 1 + 0.05 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick,
                   y: (1 + 1.05 * v * v) * (1 + 0.06 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick))
         n.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-9 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
-        let headline = Text(mood.uppercased()).font(numFont).tracking((0.04 - 0.07 * v) * size).foregroundStyle(ink)
-        let fit = n.fitScale(headline, maxWidth: 340)
-        n.scaleBy(x: fit, y: fit)
-        n.draw(headline, at: .zero, anchor: .center)
+        if let assets = f.bigType {
+            // The cached 200-pt word, scaled to this size and to fit the width.
+            let k = size / 200
+            let ws = assets.wordSize
+            let fit = min(1, 340 / max(ws.width * k, 1))
+            n.scaleBy(x: k * fit, y: k * fit)
+            var word = n.resolve(assets.word); word.shading = .color(ink)
+            n.draw(word, in: CGRect(x: -ws.width / 2, y: -ws.height / 2, width: ws.width, height: ws.height))
+        }
 
         // Mood + BPM line
         g.text(Text(f.pips).font(.system(size: 26)).tracking(6).foregroundStyle(ink), 24, 606)

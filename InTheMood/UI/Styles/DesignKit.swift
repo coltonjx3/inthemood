@@ -358,4 +358,6 @@ struct DesignFrame {
     }
     var dropK: Double { live ? min(1, (s.time - s.drop) / 0.6) : 1 }
     let playing: Bool
+    /// 06 only: pre-rendered type (made on the main thread).
+    var bigType: BigTypeAssets? = nil
 }
