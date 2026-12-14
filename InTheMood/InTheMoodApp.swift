@@ -24,6 +24,12 @@ struct InTheMoodApp: App {
             let value = args.indices.contains(i + 1) ? Double(args[i + 1]) ?? 0.5 : 0.5
             mood.loadDemo(sliderValue: value)
         }
+        // `-startStyle <name>` saves a style to start in. (Passing `-playerStyle`
+        // itself would pin the setting for that launch, so the ⋯ → Style
+        // picker couldn't change it.)
+        if let i = args.firstIndex(of: "-startStyle"), args.indices.contains(i + 1) {
+            defaults.set(args[i + 1], forKey: PlayerStyle.storageKey)
+        }
         #endif
         _services = State(initialValue: services)
         _mood = State(initialValue: mood)
