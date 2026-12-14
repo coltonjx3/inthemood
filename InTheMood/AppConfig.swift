@@ -22,12 +22,13 @@ enum AppConfig {
     static let apiBaseURL = URL(string: "https://api.spotify.com/v1")!
     static let reccoBeatsBaseURL = URL(string: "https://api.reccobeats.com/v1")!
 
-    // Vibe tuning: BPM window mapped to 0...1, blended 50/50 with energy.
+    /// Tempo slider: bottom of the slider = lower bound, top = upper bound.
+    /// Tracks are matched on tempo alone (energy is still fetched and cached).
     static let tempoRange: ClosedRange<Double> = 60...180
-    static let tempoWeight = 0.5
 
     /// Max tracks loaded per source, to keep memory and fetch time sane.
-    static let maxTracks = 2000
+    /// Features are cached on disk, so only the first load pays the cost.
+    static let maxTracks = 4000
 
     static var isClientIDConfigured: Bool { !clientID.hasPrefix("PASTE_") }
 }

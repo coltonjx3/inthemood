@@ -2,46 +2,63 @@ import Foundation
 
 struct ScoredTrack: Identifiable, Hashable {
     let track: LibraryTrack
+    /// Normalized tempo in 0...1 over AppConfig.tempoRange (0 = slowest).
     let vibe: Double
+    /// Raw BPM, when known.
+    let tempo: Double?
 
     var id: String { track.id }
 }
 
 enum VibeEngine {
-    /// Scalar "vibe" in 0...1: 0 = chill, 1 = hype. Blend of normalized tempo and energy.
+    // MARK: - Slider ↔ BPM
+
+    static func bpm(forSlider value: Double) -> Double {
+        let r = AppConfig.tempoRange
+        return r.lowerBound + min(max(value, 0), 1) * (r.upperBound - r.lowerBound)
+    }
+
+    static func sliderValue(forBPM bpm: Double) -> Double {
+        let r = AppConfig.tempoRange
+        return min(max((bpm - r.lowerBound) / (r.upperBound - r.lowerBound), 0), 1)
+    }
+
+    /// Tempo-only score in 0...1.
     static func vibe(for features: AudioFeatures) -> Double {
-        let range = AppConfig.tempoRange
-        let normTempo = min(max((features.tempo - range.lowerBound) / (range.upperBound - range.lowerBound), 0), 1)
-        return AppConfig.tempoWeight * normTempo + (1 - AppConfig.tempoWeight) * features.energy
+        sliderValue(forBPM: features.tempo)
     }
 
     /// Tracks without features are excluded — unless that leaves too small a
     /// pool, in which case they're included at a neutral 0.5.
     static func buildPool(tracks: [LibraryTrack], features: [String: AudioFeatures]) -> [ScoredTrack] {
         let analyzed = tracks.compactMap { track in
-            features[track.featureKey].map { ScoredTrack(track: track, vibe: vibe(for: $0)) }
+            features[track.featureKey].map {
+                ScoredTrack(track: track, vibe: vibe(for: $0), tempo: $0.tempo)
+            }
         }
         if analyzed.count >= 10 || analyzed.count == tracks.count {
             return analyzed
         }
         return tracks.map { track in
-            ScoredTrack(track: track, vibe: features[track.featureKey].map(vibe(for:)) ?? 0.5)
+            let f = features[track.featureKey]
+            return ScoredTrack(track: track, vibe: f.map(vibe(for:)) ?? 0.5, tempo: f?.tempo)
         }
     }
 
-    /// Picks the next track for the target vibe: nearest matches win, with a
+    /// Picks the next track for the target tempo: nearest matches win, with a
     /// little randomness among the top 5 so repeats of the same slider value
     /// don't loop one song.
     static func pickNext(target: Double, pool: [ScoredTrack], recentlyPlayed: [String]) -> ScoredTrack? {
         guard !pool.isEmpty else { return nil }
 
-        var candidates = pool.filter { !recentlyPlayed.contains($0.track.id) }
+        let recent = Set(recentlyPlayed)
+        var candidates = pool.filter { !recent.contains($0.track.id) }
         if candidates.isEmpty { candidates = pool }
 
         let top = candidates
             .sorted { abs($0.vibe - target) < abs($1.vibe - target) }
             .prefix(5)
-        let weights = top.map { 1.0 / (abs($0.vibe - target) + 0.05) }
+        let weights = top.map { 1.0 / (abs($0.vibe - target) + 0.02) }
 
         var roll = Double.random(in: 0..<weights.reduce(0, +))
         for (candidate, weight) in zip(top, weights) {
@@ -53,6 +70,6 @@ enum VibeEngine {
 
     /// How many recently-played IDs to keep, scaled to pool size.
     static func recencyLimit(poolSize: Int) -> Int {
-        min(15, max(1, poolSize / 3))
+        min(25, max(1, poolSize / 3))
     }
 }

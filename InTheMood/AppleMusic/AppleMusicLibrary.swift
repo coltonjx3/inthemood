@@ -67,7 +67,9 @@ final class AppleMusicLibrary {
             for playlist in playlists {
                 guard loadedSongs.count < AppConfig.maxTracks else { break }
                 loadStatus = "Fetching “\(playlist.name)”… (\(loadedSongs.count) songs)"
-                loadedSongs += try await playlistSongs(id: playlist.id)
+                if let songs = try? await playlistSongs(id: playlist.id) {
+                    loadedSongs += songs
+                }
             }
         }
 

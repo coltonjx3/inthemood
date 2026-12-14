@@ -14,9 +14,21 @@ struct PlaylistSimple: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
     let images: [SpotifyImage]?
+    /// Spotify's Feb 2026 API renamed `tracks` → `items`; accept either.
     let tracks: TrackCount?
 
     struct TrackCount: Decodable, Hashable { let total: Int }
+
+    enum CodingKeys: String, CodingKey { case id, name, images, tracks, items }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        images = try c.decodeIfPresent([SpotifyImage].self, forKey: .images)
+        tracks = (try? c.decodeIfPresent(TrackCount.self, forKey: .items))
+            ?? (try? c.decodeIfPresent(TrackCount.self, forKey: .tracks))
+    }
 
     var artworkURL: URL? { images?.first.flatMap { URL(string: $0.url) } }
 }
@@ -29,9 +41,19 @@ struct PlaylistTrackItem: Decodable {
     let track: Track?
     let isLocal: Bool?
 
+    /// `/playlists/{id}/items` (Feb 2026) returns `item`; the legacy
+    /// `/tracks` route returned `track`. Accept either. Episodes and other
+    /// non-track items fail to decode as Track and are dropped.
     enum CodingKeys: String, CodingKey {
-        case track
+        case track, item
         case isLocal = "is_local"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        track = (try? c.decodeIfPresent(Track.self, forKey: .item))
+            ?? (try? c.decodeIfPresent(Track.self, forKey: .track))
+        isLocal = try? c.decodeIfPresent(Bool.self, forKey: .isLocal)
     }
 }
 

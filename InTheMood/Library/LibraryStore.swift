@@ -57,7 +57,11 @@ final class LibraryStore {
             for playlist in playlists {
                 guard loaded.count < AppConfig.maxTracks else { break }
                 loadStatus = "Fetching “\(playlist.name)”… (\(loaded.count) tracks)"
-                loaded += try await playlistTracks(id: playlist.id)
+                // One unreadable playlist (e.g. Spotify restricting playlists
+                // you don't own) shouldn't sink the whole library load.
+                if let items = try? await playlistTracks(id: playlist.id) {
+                    loaded += items
+                }
             }
         }
 
@@ -82,10 +86,20 @@ final class LibraryStore {
     }
 
     private func playlistTracks(id: String) async throws -> [LibraryTrack] {
-        let items: [PlaylistTrackItem] = try await api.allPages(
-            from: SpotifyAPI.endpoint("playlists/\(id)/tracks", query: ["limit": "50"]),
-            maxItems: AppConfig.maxTracks
-        )
+        // Feb 2026: `/playlists/{id}/tracks` was replaced by `/items`. Try the
+        // new route first, then fall back for older API behaviour.
+        let items: [PlaylistTrackItem]
+        do {
+            items = try await api.allPages(
+                from: SpotifyAPI.endpoint("playlists/\(id)/items", query: ["limit": "50"]),
+                maxItems: AppConfig.maxTracks
+            )
+        } catch SpotifyAPI.APIError.http(let code, _) where code == 403 || code == 404 {
+            items = try await api.allPages(
+                from: SpotifyAPI.endpoint("playlists/\(id)/tracks", query: ["limit": "50"]),
+                maxItems: AppConfig.maxTracks
+            )
+        }
         return items.compactMap { item in
             item.isLocal == true ? nil : LibraryTrack(item.track)
         }
