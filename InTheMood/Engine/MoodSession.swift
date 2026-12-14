@@ -37,6 +37,34 @@ final class MoodSession {
 
     var targetBPM: Int { Int(VibeEngine.bpm(forSlider: sliderValue).rounded()) }
 
+    /// Now playing, including the Debug demo song.
+    var nowPlaying: NowPlayingInfo? {
+        #if DEBUG
+        if let demo = demoNowPlaying { return demo }
+        #endif
+        return services.nowPlaying
+    }
+
+    var isPlaying: Bool {
+        #if DEBUG
+        if demoNowPlaying != nil { return demoIsPlaying }
+        #endif
+        return services.isPlaying
+    }
+
+    func togglePlayPause() async {
+        #if DEBUG
+        if demoNowPlaying != nil { demoIsPlaying.toggle(); return }
+        #endif
+        await services.togglePlayPause()
+    }
+
+    /// BPM to animate to: the playing song's real tempo when known.
+    func beatBPM(isDragging: Bool) -> Double {
+        if !isDragging, let bpm = tempo(forTrackID: nowPlaying?.id) { return Double(bpm) }
+        return Double(targetBPM)
+    }
+
     func tempo(forTrackID id: String?) -> Int? {
         id.flatMap { tempoByID[$0] }.map { Int($0.rounded()) }
     }
@@ -90,9 +118,10 @@ final class MoodSession {
     #if DEBUG
     /// Fills the pool with fake tracks so the player can be shown without signing in.
     func loadDemo(sliderValue value: Double) {
-        let names = [("Low Tide", "Mara Vey", 68.0), ("Slow Orbit", "Kite Club", 84.0),
-                     ("Velvet Hours", "Juno Park", 98.0), ("City Lights", "The Overpass", 118.0),
-                     ("Neon Rush", "VOLT", 138.0), ("Red Line", "Hyperdrive", 158.0),
+        let names = [("Low Tide", "Mara Vey", 68.0), ("Paper Lanterns", "Hollow Pine", 82.0),
+                     ("Slow Orbit", "Juno Vale", 96.0), ("Sidewalk Gold", "Kiko Ray", 108.0),
+                     ("City Lights", "The Overpass", 118.0), ("Neon Errand", "Kiko Ray", 132.0),
+                     ("Second Wind", "Static Bloom", 146.0), ("Redline", "Volt Arcade", 160.0),
                      ("Overclock", "BPMX", 176.0)]
         pool = names.enumerated().map { i, n in
             let track = LibraryTrack(service: .spotify, id: "demo\(i)", uri: nil, isrc: nil,
@@ -105,6 +134,15 @@ final class MoodSession {
         let pick = pool.min { abs($0.vibe - value) < abs($1.vibe - value) }!
         demoNowPlaying = NowPlayingInfo(id: pick.id, name: pick.track.name,
                                         artist: pick.track.artist, artworkURL: nil)
+        demoIsPlaying = true
+    }
+
+    /// Whether the demo "song" is playing (play/pause toggles it).
+    var demoIsPlaying = true
+
+    func endDemo() {
+        demoNowPlaying = nil
+        reset()
     }
     #endif
 }

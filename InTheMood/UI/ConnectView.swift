@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ConnectView: View {
     @Environment(ServiceSession.self) private var services
+    @Environment(MoodSession.self) private var mood
 
     @State private var isConnecting = false
 
@@ -65,8 +66,18 @@ struct ConnectView: View {
                     .tint(Color(red: 0.98, green: 0.22, blue: 0.35))
                 }
                 .disabled(isConnecting)
+
                 .padding(.horizontal, 32)
-                .padding(.bottom, 40)
+                .padding(.bottom, 12)
+                #if DEBUG
+                // Debug builds only: try every player style without signing in.
+                Button("Preview with demo songs") {
+                    mood.loadDemo(sliderValue: 0.5)
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+                #endif
+                Spacer().frame(height: 28)
             }
             .foregroundStyle(.white)
         }

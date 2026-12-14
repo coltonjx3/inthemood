@@ -1,0 +1,286 @@
+import SwiftUI
+
+/// Canvas drawing for each prototype-board style, ported from the boards'
+/// JavaScript (`vals()`), in 402 × 874 design coordinates.
+enum DesignStyles {
+    static func draw(_ style: PlayerStyle, in g: inout GraphicsContext, _ f: DesignFrame) {
+        switch style {
+        case .bigType: bigType(&g, f)
+        case .levelMeter: levelMeter(&g, f)
+        case .visualizer: visualizer(&g, f)
+        case .water: water(&g, f)
+        case .neonTrail: neonTrail(&g, f)
+        case .plasma: plasma(&g, f)
+        case .harp: harp(&g, f)
+        case .dotGrid: dotGrid(&g, f)
+        case .elastic: elastic(&g, f)
+        case .tunnel: tunnel(&g, f)
+        case .fireflies: fireflies(&g, f)
+        case .kaleidoscope: kaleidoscope(&g, f)
+        case .current: break
+        }
+    }
+
+    static var fullRect: Path { Path(CGRect(x: -40, y: -40, width: Design.width + 80, height: Design.height + 80)) }
+
+    /// Beat spike used by 06 and 07 (a slightly softer curve than 21–30).
+    static func pulse5(_ f: DesignFrame) -> Double {
+        f.live && f.playing ? pow(1 - fract(f.s.beat), 5) : 0
+    }
+
+    // MARK: - Shared pieces for 21–30
+
+    static func shake(_ g: inout GraphicsContext, _ f: DesignFrame) {
+        let t = f.s.time
+        g.translateBy(x: sin(t * 83) * f.top * 2, y: cos(t * 61) * f.top * 2)
+    }
+
+    static func sourceLabel(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
+        g.text(Text(f.source.uppercased()).font(.system(size: 12, weight: .semibold)).tracking(1.44)
+                .foregroundStyle(ink.opacity(0.8)), 24, 82, anchor: .leading)
+    }
+
+    static func hint(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
+        g.text(Text("Press and hold, then slide up or down").font(.system(size: 13))
+                .foregroundStyle(ink.opacity(0.8)), 201, 712, anchor: .top, opacity: 1 - f.s.grip)
+    }
+
+    static func track(_ g: GraphicsContext, _ f: DesignFrame, titleFont: Font = .system(size: 24, weight: .heavy),
+                      ink: Color = .white, shadow: Bool = false) {
+        let t = Text(f.title).font(titleFont).foregroundStyle(ink)
+            + Text("\n") + Text(f.artist).font(.system(size: 14)).foregroundStyle(ink.opacity(0.8))
+        g.text(t, in: CGRect(x: 24, y: 762, width: 220, height: 100),
+               shadow: shadow ? .black.opacity(0.9) : nil, radius: 7)
+    }
+
+    static func fingerRing(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
+        let s = f.s
+        guard s.press > 0.01 else { return }
+        var p = Path(); p.circle(s.fx, s.fy, 27 * (1 - 0.15 * s.grip))
+        var l = g; l.opacity = 0.6 * s.press
+        l.stroke(p, ink, 2)
+    }
+
+    /// The big BPM number with its "BPM · MOOD" line underneath.
+    static func number(_ g: GraphicsContext, _ f: DesignFrame, font: Font, size: Double, color: Color,
+                       centered: Bool, y: Double, mood: String, glow: Color? = nil, glowRadius: Double = 0,
+                       scale: Double = 1, dy: Double = 0, tracking: Double = 0, subInk: Color = .white) {
+        var l = g
+        let x = centered ? 201.0 : 24.0
+        let blockH = size * 0.95 + 22
+        let oy = y + dy + blockH / 2
+        l.translateBy(x: x, y: oy); l.scaleBy(x: scale, y: scale); l.translateBy(x: -x, y: -oy)
+        let anchor: UnitPoint = centered ? .top : .topLeading
+        l.text(Text(f.bpmText).font(font).monospacedDigit().tracking(tracking * size).foregroundStyle(color),
+               x, y + dy - size * 0.1, anchor: anchor, glow: glow, glowRadius: glowRadius)
+        l.text(Text("BPM · \(mood)".uppercased()).font(.system(size: 12, weight: .semibold)).tracking(2.16)
+                .foregroundStyle(subInk), x, y + dy + size * 0.95 + 8, anchor: anchor)
+    }
+
+    static func flash(_ g: GraphicsContext, _ color: Color) {
+        g.fill(fullRect, color)
+    }
+}
+
+// MARK: - 06 Big Type
+
+enum BigTypeLook {
+    static let bg: [RGB] = [(11, 16, 32), (58, 20, 92), (255, 84, 20)]
+    static let inkStops: [RGB] = [(201, 210, 255), (255, 240, 222), (255, 244, 230)]
+
+    static func ink(_ v: Double) -> Color { v >= 0.9 ? hex(0x0A0604) : col(inkStops, v) }
+    static func bgSolid(_ v: Double) -> Color { col(bg, v) }
+
+    static func mood(_ v: Double) -> String {
+        switch v {
+        case ..<0.15: "Drifting"
+        case ..<0.32: "Chilled"
+        case ..<0.5: "Mellow"
+        case ..<0.66: "Cruising"
+        case ..<0.82: "Driving"
+        case ..<0.94: "Intense"
+        default: "Full send"
+        }
+    }
+
+    static func weight(_ w: Double) -> Font.Weight {
+        switch w {
+        case ..<150: .ultraLight
+        case ..<250: .thin
+        case ..<350: .light
+        case ..<450: .regular
+        case ..<550: .medium
+        case ..<650: .semibold
+        case ..<750: .bold
+        case ..<850: .heavy
+        default: .black
+        }
+    }
+
+    static func width(_ stretch: Double) -> Font.Width {
+        switch stretch {
+        case 125...: .expanded
+        case 95...: .standard
+        case 70...: .condensed
+        default: .compressed
+        }
+    }
+}
+
+extension DesignStyles {
+    static func bigType(_ g: inout GraphicsContext, _ f: DesignFrame) {
+        let s = f.s, v = f.v, inten = f.inten
+        let pulse = pulse5(f)
+        let top = f.live ? max(0, (v - 0.9) / 0.1) : 0
+        let d = s.time - s.drop
+        let kick = d < 0.45 && f.live ? 1 - d / 0.45 : 0
+        let flip = v >= 0.9
+        let ink = BigTypeLook.ink(v), bgSolid = BigTypeLook.bgSolid(v)
+        let mood = BigTypeLook.mood(v)
+
+        // Background
+        if flip {
+            g.fill(fullRect, bgSolid)
+        } else {
+            g.fill(fullRect, with: .linearGradient(Gradient(colors: [bgSolid, col(BigTypeLook.bg, v * 0.8)]),
+                                                   startPoint: .zero, endPoint: CGPoint(x: 0, y: Design.height)))
+        }
+
+        // Scrolling outlined mood rows
+        let line = String(repeating: mood.uppercased() + " ", count: 8)
+        let rowText = Text(line).font(.system(size: 76, weight: .black))
+        for (i, y) in [196.0, 292, 388, 484, 664].enumerated() {
+            let dir: Double = i % 2 == 1 ? 1 : -1
+            let tx = -520 + sin(s.phase * 0.5 + Double(i) * 1.7) * 380 * dir
+            var row = g
+            row.opacity = 0.1 + 0.16 * v
+            let cy = y + 38
+            row.translateBy(x: tx, y: cy)
+            row.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-14 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
+            row.translateBy(x: 0, y: -cy)
+            row.drawLayer { layer in
+                let r = layer.resolve(rowText.foregroundStyle(ink))
+                for (ox, oy) in [(-1.5, 0.0), (1.5, 0), (0, -1.5), (0, 1.5), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                    layer.draw(r, at: CGPoint(x: ox, y: y + oy), anchor: .topLeading)
+                }
+                var cut = layer
+                cut.blendMode = .destinationOut
+                cut.draw(layer.resolve(rowText.foregroundStyle(.black)), at: CGPoint(x: 0, y: y), anchor: .topLeading)
+            }
+        }
+
+        // The number
+        let size = 150 + 50 * v
+        let numFont = Font.system(size: size, weight: BigTypeLook.weight(100 + 900 * v))
+            .width(BigTypeLook.width(151 - 96 * v))
+        var n = g
+        let cx = 201.0, cy = 405.0
+        n.translateBy(x: cx + sin(s.time * 86) * top * 3, y: cy + cos(s.time * 63) * top * 3)
+        n.scaleBy(x: 1 + 0.05 * pulse * inten + 0.1 * kick,
+                  y: (1 + 1.05 * v * v) * (1 + 0.06 * pulse * inten + 0.1 * kick))
+        n.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-9 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
+        n.draw(Text(f.bpmText).font(numFont).monospacedDigit().tracking((0.04 - 0.07 * v) * size)
+                .foregroundStyle(ink), at: .zero, anchor: .center)
+
+        // Mood + BPM line
+        g.text(Text(mood.uppercased()).font(.system(size: 34, weight: BigTypeLook.weight(200 + 800 * v)))
+                .tracking((0.3 - 0.3 * v) * 34).foregroundStyle(ink), 24, 600)
+        g.text(Text("BPM").font(.system(size: 13, weight: .semibold)).tracking(2.08).foregroundStyle(ink),
+               378, 636, anchor: .bottomTrailing)
+
+        // Rail on the right edge
+        g.fill(Path(CGRect(x: 389, y: 130, width: 3, height: 560)),
+               flip ? hex(0x0A0604, 0.3) : .white.opacity(0.25))
+        g.fill(Path(CGRect(x: 383, y: 130 + (1 - v) * 556, width: 15, height: 4)), ink)
+
+        // Top: source, title, artist
+        g.text(Text(f.source.uppercased()).font(.system(size: 13, weight: .semibold)).tracking(2.08)
+                .foregroundStyle(ink), 24, 84, anchor: .leading)
+        let info = Text(f.title.uppercased()).font(.system(size: 26, weight: .heavy)).foregroundStyle(ink)
+            + Text("\n") + Text(f.artist.uppercased()).font(.system(size: 15, weight: .medium)).tracking(1.2).foregroundStyle(ink)
+        g.text(info, in: CGRect(x: 24, y: 124, width: 338, height: 110))
+    }
+}
+
+// MARK: - 07 Level Meter
+
+extension DesignStyles {
+    static func segColor(_ i: Int) -> RGB {
+        i < 10 ? (0, 229, 255) : i < 17 ? (170, 255, 0) : i < 21 ? (255, 176, 0) : (255, 45, 85)
+    }
+
+    static func rgb(_ c: RGB, _ a: Double = 1) -> Color {
+        Color(.sRGB, red: c.0 / 255, green: c.1 / 255, blue: c.2 / 255, opacity: a)
+    }
+
+    static func levelMeter(_ g: inout GraphicsContext, _ f: DesignFrame) {
+        let s = f.s, v = f.v, inten = f.inten
+        let pulse = pulse5(f)
+        let d = s.time - s.drop
+        let kick = d < 0.5 && f.live ? 1 - d / 0.5 : 0
+        let level = f.live ? min(1, v + pulse * 0.09 * v) : v
+        let lit = max(1, Int((level * 24).rounded()))
+        let topC = segColor(lit - 1)
+        let ink = hex(0xEEF2F6)
+
+        g.fill(fullRect, hex(0x07080A))
+        g.radialBackground(center: CGPoint(x: 201, y: 0.48 * Design.height),
+                           inner: rgb(topC, 0.1 + 0.16 * inten + 0.14 * pulse * inten + 0.2 * kick),
+                           outer: .clear, at: 0.7)
+        var scan = Path()
+        for y in stride(from: 0.0, to: Design.height, by: 3) { scan.addRect(CGRect(x: 0, y: y, width: Design.width, height: 1)) }
+        g.fill(scan, .white.opacity(0.035))
+
+        // Top
+        g.text(Text(f.source.uppercased()).font(.system(size: 13, weight: .semibold)).tracking(2.34)
+                .foregroundStyle(ink.opacity(0.78)), 24, 84, anchor: .leading)
+        let info = Text(f.title).font(.system(size: 26, weight: .bold)).foregroundStyle(ink)
+            + Text("\n") + Text(f.artist).font(.system(size: 15)).foregroundStyle(ink.opacity(0.78))
+        g.text(info, in: CGRect(x: 24, y: 116, width: 354, height: 70))
+
+        // Side bars
+        for (i, x) in [24.0, 46, 68, 318, 340, 362].enumerated() {
+            let di = Double(i)
+            let lvl = f.live
+                ? v * (0.3 + 0.7 * abs(sin(s.beat * .pi * (0.5 + Double(i % 3) * 0.5) + di * 1.3))) * (0.75 + 0.25 * pulse)
+                : v * 0.7
+            let h = max(6, (lvl * 456 / 9).rounded() * 9)
+            var p = Path()
+            var y = 652.0
+            while y > 652 - h { p.addRect(CGRect(x: x, y: max(y - 6, 652 - h), width: 16, height: min(6, y - (652 - h)))); y -= 9 }
+            g.fill(p, rgb(segColor(Int((lvl * 23).rounded())), 0.45 + 0.4 * v))
+        }
+
+        // Main meter
+        let glowR = 8 + 10 * inten + 14 * kick
+        var glowLayer = g
+        glowLayer.addFilter(.blur(radius: glowR / 2))
+        for k in 0..<24 {
+            let i = 23 - k, on = i < lit
+            let rect = CGRect(x: 116, y: 196 + Double(k) * 19, width: 170, height: 14)
+            let seg = Path(roundedRect: rect, cornerRadius: 3)
+            if on {
+                let breathe = f.live ? 0.62 + 0.38 * sin(s.phase * 2.4 - Double(i) * 0.45) : 1
+                let o = breathe + (1 - breathe) * inten
+                glowLayer.fill(seg, rgb(segColor(i), 0.8 * o))
+                var l = g; l.opacity = o
+                l.fill(seg, i == lit - 1 ? .white : rgb(segColor(i)))
+            } else {
+                g.fill(seg, .white.opacity(0.07))
+            }
+        }
+        let peak = f.live ? s.peak : v
+        let peakRect = Path(roundedRect: CGRect(x: 104, y: 196 + (1 - peak) * 456 - 8, width: 194, height: 4), cornerRadius: 2)
+        var pl = g; pl.addFilter(.shadow(color: .white, radius: 5)); pl.fill(peakRect, .white)
+
+        // Readout
+        let mood = v < 0.2 ? "LOW" : v < 0.42 ? "WARM" : v < 0.7 ? "LOUD" : v < 0.88 ? "HOT" : "CLIPPING"
+        g.text(Text(f.bpmText).font(.system(size: 92, weight: .bold, design: .monospaced)).monospacedDigit()
+                .foregroundStyle(rgb(topC)), 24, 666,
+               glow: rgb(topC, 0.7), glowRadius: (10 + 20 * inten + 14 * pulse * inten) / 2)
+        g.text(Text("BPM").font(.system(size: 13, weight: .semibold)).tracking(2.6)
+                .foregroundStyle(ink.opacity(0.78)), 378, 690, anchor: .topTrailing)
+        g.text(Text(mood).font(.system(size: 22, weight: .bold, design: .monospaced)).tracking(2.64)
+                .foregroundStyle(rgb(topC)), 378, 710, anchor: .topTrailing)
+    }
+}

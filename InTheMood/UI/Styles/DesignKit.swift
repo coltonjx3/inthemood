@@ -1,0 +1,321 @@
+import SwiftUI
+
+// Shared helpers for the prototype-board styles (06, 07, 21–30). Everything
+// is drawn in the prototypes' 402 × 874 design space and scaled to the screen.
+
+enum Design {
+    static let width = 402.0
+    static let height = 874.0
+}
+
+typealias RGB = (Double, Double, Double)
+
+/// Blend evenly spaced colour stops (0–255) at v in 0...1, like the
+/// prototypes' `col()`.
+func col(_ stops: [RGB], _ v: Double, _ a: Double = 1) -> Color {
+    let n = Double(stops.count - 1)
+    let x = min(max(v, 0), 0.9999) * n
+    let i = Int(x)
+    let f = x - Double(i)
+    let p = stops[i], q = stops[i + 1]
+    let r = (p.0 + (q.0 - p.0) * f).rounded() / 255
+    let g = (p.1 + (q.1 - p.1) * f).rounded() / 255
+    let b = (p.2 + (q.2 - p.2) * f).rounded() / 255
+    return Color(.sRGB, red: r, green: g, blue: b, opacity: a)
+}
+
+func hex(_ value: UInt32, _ a: Double = 1) -> Color {
+    Color(.sRGB, red: Double((value >> 16) & 0xFF) / 255,
+          green: Double((value >> 8) & 0xFF) / 255,
+          blue: Double(value & 0xFF) / 255, opacity: a)
+}
+
+func rnd(_ i: Double) -> Double {
+    let x = sin(i * 127.1 + 311.7) * 43758.5453
+    return x - floor(x)
+}
+
+func fract(_ x: Double) -> Double { x - floor(x) }
+
+func clamp01(_ x: Double) -> Double { min(max(x, 0), 1) }
+
+extension Path {
+    mutating func circle(_ x: Double, _ y: Double, _ r: Double) {
+        guard r > 0 else { return }
+        addEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
+    }
+
+    mutating func segment(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) {
+        move(to: CGPoint(x: x0, y: y0))
+        addLine(to: CGPoint(x: x1, y: y1))
+    }
+
+    /// Quadratic smoothing through midpoints (the prototypes' `smooth()`).
+    mutating func smooth(_ p: [CGPoint]) {
+        guard p.count >= 2 else { return }
+        move(to: p[0])
+        if p.count > 2 {
+            for i in 1..<(p.count - 1) {
+                let mid = CGPoint(x: (p[i].x + p[i + 1].x) / 2, y: (p[i].y + p[i + 1].y) / 2)
+                addQuadCurve(to: mid, control: p[i])
+            }
+        }
+        addLine(to: p[p.count - 1])
+    }
+}
+
+extension GraphicsContext {
+    func stroke(_ path: Path, _ color: Color, _ width: Double, round: Bool = true) {
+        stroke(path, with: .color(color),
+               style: StrokeStyle(lineWidth: width, lineCap: round ? .round : .butt, lineJoin: .round))
+    }
+
+    func fill(_ path: Path, _ color: Color) {
+        fill(path, with: .color(color))
+    }
+
+    /// CSS-style radial gradient over the whole design frame.
+    func radialBackground(center: CGPoint, inner: Color, outer: Color, at stop: Double) {
+        let far = [CGPoint(x: 0, y: 0), CGPoint(x: Design.width, y: 0),
+                   CGPoint(x: 0, y: Design.height), CGPoint(x: Design.width, y: Design.height)]
+            .map { hypot($0.x - center.x, $0.y - center.y) }.max() ?? 500
+        fill(Path(CGRect(x: -40, y: -40, width: Design.width + 80, height: Design.height + 80)),
+             with: .radialGradient(Gradient(stops: [.init(color: inner, location: 0),
+                                                    .init(color: outer, location: stop)]),
+                                   center: center, startRadius: 0, endRadius: far))
+    }
+
+    /// A soft round glow: colour at the centre fading to clear.
+    func glowDot(_ x: Double, _ y: Double, _ r: Double, _ color: Color, opacity: Double = 1) {
+        guard r > 0, opacity > 0.001 else { return }
+        var p = Path(); p.circle(x, y, r)
+        var l = self
+        l.opacity = opacity
+        l.fill(p, with: .radialGradient(Gradient(colors: [color, color.opacity(0)]),
+                                        center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r))
+    }
+
+    /// Draw text with its top-left (or other anchor) at a point, optionally glowing.
+    func text(_ t: Text, _ x: Double, _ y: Double, anchor: UnitPoint = .topLeading,
+              glow: Color? = nil, glowRadius: Double = 0, opacity: Double = 1) {
+        guard opacity > 0.001 else { return }
+        var l = self
+        l.opacity = opacity
+        if let glow, glowRadius > 0 {
+            l.addFilter(.shadow(color: glow, radius: glowRadius))
+        }
+        l.draw(t, at: CGPoint(x: x, y: y), anchor: anchor)
+    }
+
+    func text(_ t: Text, in rect: CGRect, opacity: Double = 1, shadow: Color? = nil, radius: Double = 0) {
+        var l = self
+        l.opacity = opacity
+        if let shadow { l.addFilter(.shadow(color: shadow, radius: radius)) }
+        l.draw(t, in: rect)
+    }
+}
+
+// MARK: - Engine state
+
+struct TrailPoint {
+    var x, y, t, vy, vx: Double
+}
+
+/// Per-frame simulation state, ported from the prototypes' shared engine.
+/// A plain class: mutating it never triggers a SwiftUI update.
+final class DesignState {
+    var time = 0.0, beat = 0.0, phase = 0.0, drop = -9.0
+    var grip = 0.0, press = 0.0
+    var fx = 201.0, fy = 437.0, pfx = 201.0, pfy = 437.0, fvx = 0.0, fvy = 0.0
+    var trail: [TrailPoint] = []
+    var dragging = false
+    var demoFinger = false
+    var t0 = 0.5, y0 = 0.0
+    var last: Date?
+
+    // 07 Level meter
+    var peak = 0.4
+    // 21 Visualizer
+    var ox = 201.0, oy = 400.0, ovx = 0.0, ovy = 0.0
+    var oh: [(Double, Double, Double)] = []
+    var side = 0, ay = 400.0, was = false
+    // 22 Water
+    var rip: [(Double, Double, Double)] = []
+    var lastRip = (0.0, 0.0)
+    var bub: [(Double, Double, Double, Double, Double)] = []
+    // 23 Neon trail
+    var sparks: [(Double, Double, Double, Double, Double, Double)] = []
+    // 25 Harp
+    var amp = [Double](repeating: 0, count: 22)
+    var ly = 437.0, lb = 0
+    // 27 Elastic
+    var pull = 0.0, pv = 0.0, p1 = 0.0, p2 = 0.0, px = 201.0
+    // 28 Tunnel
+    var vx = 201.0, vy = 437.0
+    // 29 Fireflies
+    var flies: [[Double]] = (0..<44).map { i in
+        let a = Double(i) * 2.399
+        return [201 + cos(a) * 130, 420 + sin(a) * 130, 0, 0]
+    }
+    var fliesBeat = 0
+
+    var holding: Bool { dragging || demoFinger }
+
+    /// Advance one frame. `v` is the slider value, `bpm` the beat tempo.
+    func step(date: Date, v: Double, bpm: Double, playing: Bool, style: PlayerStyle, travel: Double) {
+        guard let previous = last else { last = date; return }
+        let dt = min(0.05, date.timeIntervalSince(previous))
+        last = date
+        guard dt > 0 else { return }
+        time += dt
+
+        if demoFinger && !dragging {
+            fx = 201 + sin(time * 0.9) * 46 + sin(time * 0.37) * 22
+            fy = 437 + (0.5 - v) * travel * 0.92
+        }
+        grip += ((holding ? 1 : 0) - grip) * min(1, dt * 14)
+        if playing {
+            beat += dt * bpm / 60
+            phase += dt * (0.15 + pow(v, 1.6) * 3.35)
+        }
+        fvx += (max(-2500, min(2500, (fx - pfx) / dt)) - fvx) * min(1, dt * 12)
+        fvy += (max(-2500, min(2500, (fy - pfy) / dt)) - fvy) * min(1, dt * 12)
+        pfx = fx; pfy = fy
+        press += ((holding ? 1 : 0) - press) * min(1, dt * 8)
+        if holding, trail.last.map({ time - $0.t > 0.03 }) ?? true {
+            trail.append(TrailPoint(x: fx, y: fy, t: time, vy: fvy, vx: fvx))
+            if trail.count > 60 { trail.removeFirst() }
+        }
+        tick(dt: dt, v: v, style: style, bpm: bpm)
+    }
+
+    /// Reduce Motion: no clock, just reflect the finger.
+    func still() {
+        grip = dragging ? 1 : 0
+        press = grip
+        ox = dragging ? fx : 201; oy = dragging ? fy : 400
+    }
+
+    private func tick(dt: Double, v: Double, style: PlayerStyle, bpm: Double) {
+        let inten = max(0, (v - 0.45) / 0.55)
+        switch style {
+        case .levelMeter:
+            let level = min(1, v + pow(1 - fract(beat), 5) * 0.09 * v)
+            peak = max(peak - dt * 0.22, level)
+
+        case .visualizer:
+            if dragging && !was { side = fx < 150 ? 1 : 0; ay = fy }
+            was = dragging
+            if dragging || demoFinger {
+                let k = min(1, dt * 22)
+                ox += (fx - ox) * k; oy += (fy - oy) * k; ovx = 0; ovy = 0
+            } else {
+                ovx += ((201 - ox) * 150 - ovx * 13) * dt
+                ovy += ((400 - oy) * 150 - ovy * 13) * dt
+                ox += ovx * dt; oy += ovy * dt
+            }
+            if oh.last.map({ time - $0.2 > 0.025 }) ?? true {
+                oh.append((ox, oy, time))
+                if oh.count > 40 { oh.removeFirst() }
+            }
+
+        case .water:
+            if holding && hypot(fx - lastRip.0, fy - lastRip.1) > 70 {
+                rip.append((fx, fy, time)); lastRip = (fx, fy)
+                if rip.count > 6 { rip.removeFirst() }
+            }
+            if holding && Double.random(in: 0..<1) < min(0.5, hypot(fvx, fvy) / 900 + 0.04) {
+                bub.append((fx + (Double.random(in: 0..<1) - 0.5) * 30, fy, time,
+                            1.5 + Double.random(in: 0..<1) * 3.5, Double.random(in: 0..<1) * 6))
+                if bub.count > 26 { bub.removeFirst() }
+            }
+
+        case .neonTrail:
+            let sp = hypot(fvx, fvy)
+            if holding && sp > 50 {
+                for _ in 0..<min(3, Int(ceil(sp / 300))) {
+                    sparks.append((fx, fy,
+                                   -fvx * 0.12 + (Double.random(in: 0..<1) - 0.5) * 220,
+                                   -fvy * 0.12 + (Double.random(in: 0..<1) - 0.5) * 220,
+                                   time, 1 + Double.random(in: 0..<1) * 2.4))
+                    if sparks.count > 60 { sparks.removeFirst() }
+                }
+            }
+
+        case .harp:
+            let k = exp(-dt * 2.4)
+            for j in 0..<22 {
+                let y = 252 + Double(j) * 21.5
+                amp[j] *= k
+                if holding && (ly - y) * (fy - y) < 0 {
+                    amp[j] = min(26, amp[j] + 9 + abs(fvy) * 0.012)
+                }
+            }
+            let b = Int(floor(beat))
+            if b != lb {
+                lb = b
+                for j in 0..<22 where (j + b) % 3 == 0 || inten > 0.7 {
+                    amp[j] = min(26, amp[j] + 2.5 + 9 * inten)
+                }
+            }
+            ly = fy
+
+        case .elastic:
+            if holding {
+                pull += (fy - 437 - pull) * min(1, dt * 30); pv = 0
+                px += (fx - px) * min(1, dt * 30)
+            } else {
+                pv += (-300 * pull - 6.5 * pv) * dt
+                pull += pv * dt
+            }
+            p1 += (pull - p1) * min(1, dt * 9)
+            p2 += (p1 - p2) * min(1, dt * 9)
+
+        case .tunnel:
+            let tx = 201 + (fx - 201) * 0.9 * press, ty = 437 + (fy - 437) * 0.9 * press
+            vx += (tx - vx) * min(1, dt * 9); vy += (ty - vy) * min(1, dt * 9)
+
+        case .fireflies:
+            let held = press > 0.5
+            let b = Int(floor(beat)), kick = b != fliesBeat
+            fliesBeat = b
+            let hx = held ? fx : 201, hy = held ? fy : 420
+            for i in flies.indices {
+                let di = Double(i)
+                let ang = di * 2.399 + time * (0.5 + rnd(di) * 0.9) * (0.6 + 2 * v) * (i % 2 == 1 ? 1 : -1)
+                let r = held ? 16 + rnd(di + 50) * 70 : 104 + rnd(di + 90) * 76
+                let tx = hx + cos(ang) * r, ty = hy + sin(ang) * r
+                let k = 14 + 34 * rnd(di + 7)
+                var p = flies[i]
+                p[2] += ((tx - p[0]) * k - p[2] * 5.5 + (Double.random(in: 0..<1) - 0.5) * 900 * (0.15 + inten)) * dt
+                p[3] += ((ty - p[1]) * k - p[3] * 5.5 + (Double.random(in: 0..<1) - 0.5) * 900 * (0.15 + inten)) * dt
+                if kick {
+                    let dx = p[0] - hx, dy = p[1] - hy, d = max(hypot(dx, dy), 1)
+                    p[2] += dx / d * (30 + 260 * inten); p[3] += dy / d * (30 + 260 * inten)
+                }
+                p[0] += p[2] * dt; p[1] += p[3] * dt
+                flies[i] = p
+            }
+
+        default:
+            break
+        }
+    }
+}
+
+/// Values every style's draw function gets for one frame.
+struct DesignFrame {
+    let s: DesignState
+    let v: Double
+    let live: Bool
+    let bpmText: String
+    let source: String
+    let title: String
+    let artist: String
+
+    var inten: Double { max(0, (v - 0.45) / 0.55) }
+    var top: Double { live ? max(0, (v - 0.85) / 0.15) : 0 }
+    var pulse: Double { live && playing ? pow(1 - fract(s.beat), 6) : 0 }
+    var dropK: Double { live ? min(1, (s.time - s.drop) / 0.6) : 1 }
+    let playing: Bool
+}
