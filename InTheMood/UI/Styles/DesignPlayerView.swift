@@ -50,6 +50,20 @@ struct DesignPlayerView: View {
 
                 transport
                     .position(x: transportCenter.x * sx, y: transportCenter.y * sy)
+
+                // Playback problems (no Spotify device, API errors) must stay visible.
+                if let message = services.analysisStatus ?? services.loadStatus ?? services.statusMessage ?? mood.prepareError {
+                    Label(message, systemImage: (services.analysisStatus ?? services.loadStatus) != nil ? "waveform" : "exclamationmark.circle")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+                        .frame(width: (Design.width - 48) * sx)
+                        .position(x: Design.width / 2 * sx, y: 140 * sy)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
             }
             .coordinateSpace(name: "designSpace")
         }
@@ -79,9 +93,14 @@ struct DesignPlayerView: View {
             : (mood.tempo(forTrackID: mood.nowPlaying?.id) ?? mood.targetBPM)
         return DesignFrame(s: state, v: v, live: !reduceMotion, bpmText: "\(shownBPM)",
                            source: services.source?.title ?? "In the Mood",
-                           title: mood.nowPlaying?.name ?? "Press and hold to start",
+                           title: Self.short(mood.nowPlaying?.name ?? "Press and hold to start"),
                            artist: mood.nowPlaying?.artist ?? (mood.isPreparing ? "Reading your library…" : "Your whole library"),
                            playing: playing)
+    }
+
+    /// Canvas text can't line-limit, so keep long titles to about two lines.
+    private static func short(_ s: String) -> String {
+        s.count > 34 ? String(s.prefix(33)).trimmingCharacters(in: .whitespaces) + "…" : s
     }
 
     // MARK: - Gesture

@@ -7,6 +7,10 @@ final class SpotifyAPI {
 
         var errorDescription: String? {
             switch self {
+            case .http(403, let body) where body.contains("PREMIUM"):
+                "Spotify says this account needs Premium to play. If you just turned Premium on, disconnect and connect Spotify again (⋯ menu)."
+            case .http(404, let body) where body.contains("NO_ACTIVE_DEVICE") || body.contains("Device not found"):
+                "No Spotify device is available. Open Spotify on your phone or computer, press play once, then try again."
             case .http(let code, let body):
                 "Spotify API error \(code): \(body.prefix(200))"
             }
@@ -77,6 +81,9 @@ final class SpotifyAPI {
             try await Task.sleep(nanoseconds: UInt64((retryAfter + 0.5) * 1_000_000_000))
             return try await rawRequest(method, url, body: body, isRetry: true)
         default:
+            #if DEBUG
+            print("Spotify \(method) \(url.path) → \(http?.statusCode ?? 0): \(String(data: data, encoding: .utf8) ?? "")")
+            #endif
             throw APIError.http(http?.statusCode ?? 0, String(data: data, encoding: .utf8) ?? "")
         }
     }
