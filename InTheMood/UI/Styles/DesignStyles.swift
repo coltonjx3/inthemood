@@ -10,13 +10,11 @@ enum DesignStyles {
         case .visualizer: visualizer(&g, f)
         case .water: water(&g, f)
         case .neonTrail: neonTrail(&g, f)
-        case .plasma: plasma(&g, f)
         case .harp: harp(&g, f)
         case .dotGrid: dotGrid(&g, f)
         case .elastic: elastic(&g, f)
         case .tunnel: tunnel(&g, f)
         case .fireflies: fireflies(&g, f)
-        case .kaleidoscope: kaleidoscope(&g, f)
         case .current: break
         }
     }
@@ -25,7 +23,9 @@ enum DesignStyles {
 
     /// Beat spike used by 06 and 07 (a slightly softer curve than 21–30).
     static func pulse5(_ f: DesignFrame) -> Double {
-        f.live && f.playing ? pow(1 - fract(f.s.beat), 5) : 0
+        guard f.live && f.playing else { return 0 }
+        let accent = Int(floor(f.s.beat)).isMultiple(of: 4) ? 1 : 0.72
+        return pow(1 - fract(f.s.beat), 5) * accent
     }
 
     // MARK: - Shared pieces for 21–30
@@ -176,8 +176,8 @@ extension DesignStyles {
         var n = g
         let cx = 201.0, cy = 405.0
         n.translateBy(x: cx + sin(s.time * 86) * top * 3, y: cy + cos(s.time * 63) * top * 3)
-        n.scaleBy(x: 1 + 0.05 * pulse * inten + 0.1 * kick,
-                  y: (1 + 1.05 * v * v) * (1 + 0.06 * pulse * inten + 0.1 * kick))
+        n.scaleBy(x: 1 + 0.05 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick,
+                  y: (1 + 1.05 * v * v) * (1 + 0.06 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick))
         n.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-9 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
         n.draw(Text(f.bpmText).font(numFont).monospacedDigit().tracking((0.04 - 0.07 * v) * size)
                 .foregroundStyle(ink), at: .zero, anchor: .center)
@@ -225,7 +225,7 @@ extension DesignStyles {
 
         g.fill(fullRect, hex(0x07080A))
         g.radialBackground(center: CGPoint(x: 201, y: 0.48 * Design.height),
-                           inner: rgb(topC, 0.1 + 0.16 * inten + 0.14 * pulse * inten + 0.2 * kick),
+                           inner: rgb(topC, 0.1 + 0.16 * inten + 0.14 * pulse * (0.4 + 0.6 * inten) + 0.2 * kick),
                            outer: .clear, at: 0.7)
         var scan = Path()
         for y in stride(from: 0.0, to: Design.height, by: 3) { scan.addRect(CGRect(x: 0, y: y, width: Design.width, height: 1)) }
@@ -253,8 +253,9 @@ extension DesignStyles {
 
         // Main meter
         let glowR = 8 + 10 * inten + 14 * kick
-        var glowLayer = g
-        glowLayer.addFilter(.blur(radius: glowR / 2))
+        // One blurred layer for every lit segment's glow (one blur pass,
+        // not one per segment).
+        var glows: [(Path, Color)] = []
         for k in 0..<24 {
             let i = 23 - k, on = i < lit
             let rect = CGRect(x: 116, y: 196 + Double(k) * 19, width: 170, height: 14)
@@ -262,12 +263,16 @@ extension DesignStyles {
             if on {
                 let breathe = f.live ? 0.62 + 0.38 * sin(s.phase * 2.4 - Double(i) * 0.45) : 1
                 let o = breathe + (1 - breathe) * inten
-                glowLayer.fill(seg, rgb(segColor(i), 0.8 * o))
+                glows.append((seg, rgb(segColor(i), 0.8 * o)))
                 var l = g; l.opacity = o
                 l.fill(seg, i == lit - 1 ? .white : rgb(segColor(i)))
             } else {
                 g.fill(seg, .white.opacity(0.07))
             }
+        }
+        g.drawLayer { l in
+            l.addFilter(.blur(radius: glowR / 2))
+            for (p, c) in glows { l.fill(p, c) }
         }
         let peak = f.live ? s.peak : v
         let peakRect = Path(roundedRect: CGRect(x: 104, y: 196 + (1 - peak) * 456 - 8, width: 194, height: 4), cornerRadius: 2)
@@ -277,7 +282,7 @@ extension DesignStyles {
         let mood = v < 0.2 ? "LOW" : v < 0.42 ? "WARM" : v < 0.7 ? "LOUD" : v < 0.88 ? "HOT" : "CLIPPING"
         g.text(Text(f.bpmText).font(.system(size: 92, weight: .bold, design: .monospaced)).monospacedDigit()
                 .foregroundStyle(rgb(topC)), 24, 666,
-               glow: rgb(topC, 0.7), glowRadius: (10 + 20 * inten + 14 * pulse * inten) / 2)
+               glow: rgb(topC, 0.7), glowRadius: (10 + 20 * inten + 14 * pulse * (0.4 + 0.6 * inten)) / 2)
         g.text(Text("BPM").font(.system(size: 13, weight: .semibold)).tracking(2.6)
                 .foregroundStyle(ink.opacity(0.78)), 378, 690, anchor: .topTrailing)
         g.text(Text(mood).font(.system(size: 22, weight: .bold, design: .monospaced)).tracking(2.64)

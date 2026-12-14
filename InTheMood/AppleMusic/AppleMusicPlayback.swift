@@ -57,6 +57,11 @@ final class AppleMusicPlayback {
         }
     }
 
+    /// Seconds into the playing song (MusicKit tracks this itself).
+    func position(at date: Date) -> Double? {
+        nowPlaying == nil ? nil : player.playbackTime
+    }
+
     func startMonitoring() {
         guard pollTask == nil else { return }
         pollTask = Task {

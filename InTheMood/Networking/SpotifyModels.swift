@@ -105,6 +105,13 @@ struct DevicesResponse: Decodable {
     let devices: [Device]
 }
 
+/// `GET /audio-analysis/{id}` — only the beat grid is used. Spotify closed
+/// this endpoint to apps created after Nov 2024, so it may answer 403.
+struct AudioAnalysis: Decodable {
+    struct Beat: Decodable { let start: Double }
+    let beats: [Beat]
+}
+
 struct PlaybackState: Decodable {
     let isPlaying: Bool
     let progressMs: Int?

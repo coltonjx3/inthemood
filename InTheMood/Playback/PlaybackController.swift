@@ -23,6 +23,20 @@ final class PlaybackController {
     /// session can pick the next vibe-matched track.
     var onTrackEnded: (() -> Void)?
 
+    /// Where the song was at a moment in time, for beat-locked visuals.
+    private var anchor: (seconds: Double, at: Date)?
+    /// Beat start times (seconds) for the playing track, when Spotify provides them.
+    private(set) var beatTimes: [Double]?
+    private var beatTimesTrackID: String?
+    /// nil = not tried yet; false once Spotify refuses audio-analysis for this app.
+    private(set) var audioAnalysisAvailable: Bool?
+
+    /// Seconds into the playing song at `date`, extrapolated from the last poll.
+    func position(at date: Date) -> Double? {
+        guard let anchor else { return nil }
+        return anchor.seconds + (isPlaying ? date.timeIntervalSince(anchor.at) : 0)
+    }
+
     private var pollTask: Task<Void, Never>?
     private var expectedTrackID: String?
     private var wasPlayingOurTrack = false
@@ -45,7 +59,9 @@ final class PlaybackController {
             if let deviceID { query["device_id"] = deviceID }
             try await api.send("PUT", SpotifyAPI.endpoint("me/player/play", query: query),
                                body: ["uris": [uri]])
+            anchor = (0, Date())
             isPlaying = true
+            Task { await loadBeats(trackID: track.id) }
             wasPlayingOurTrack = true
         } catch {
             statusMessage = error.localizedDescription
@@ -54,15 +70,45 @@ final class PlaybackController {
 
     func togglePlayPause() async {
         do {
+            let now = Date()
             if isPlaying {
                 try await api.send("PUT", SpotifyAPI.endpoint("me/player/pause"))
+                if let p = position(at: now) { anchor = (p, now) }
                 isPlaying = false
             } else {
                 try await api.send("PUT", SpotifyAPI.endpoint("me/player/play"))
+                if let p = position(at: now) { anchor = (p, Date()) }
                 isPlaying = true
             }
         } catch {
             statusMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Beat grid
+
+    private func loadBeats(trackID: String) async {
+        guard audioAnalysisAvailable != false, beatTimesTrackID != trackID else { return }
+        beatTimesTrackID = trackID
+        beatTimes = nil
+        do {
+            let analysis: AudioAnalysis = try await api.get(SpotifyAPI.endpoint("audio-analysis/\(trackID)"))
+            guard beatTimesTrackID == trackID else { return }
+            beatTimes = analysis.beats.map(\.start)
+            audioAnalysisAvailable = true
+            #if DEBUG
+            NSLog("BEATS audio-analysis OK: %d beats for %@", analysis.beats.count, trackID)
+            #endif
+        } catch SpotifyAPI.APIError.http(let code, let body) where code == 403 || code == 404 || code == 410 {
+            // Closed for this app: use the tempo + playback position instead.
+            if code != 404 { audioAnalysisAvailable = false }
+            #if DEBUG
+            NSLog("BEATS audio-analysis unavailable: HTTP %d %@", code, String(body.prefix(160)))
+            #endif
+        } catch {
+            #if DEBUG
+            NSLog("BEATS audio-analysis failed: %@", error.localizedDescription)
+            #endif
         }
     }
 
@@ -99,6 +145,12 @@ final class PlaybackController {
 
     func startPolling() {
         guard pollTask == nil else { return }
+        #if DEBUG
+        // `-probeAnalysis`: check whether Spotify serves audio-analysis to this app.
+        if ProcessInfo.processInfo.arguments.contains("-probeAnalysis") {
+            Task { await loadBeats(trackID: "11dFghVXANMlKmJXsNCbNl") }
+        }
+        #endif
         pollTask = Task {
             while !Task.isCancelled {
                 await refreshState()
@@ -113,6 +165,7 @@ final class PlaybackController {
     }
 
     private func refreshState() async {
+        let sent = Date()
         guard let state: PlaybackState = try? await api.getOptional(SpotifyAPI.endpoint("me/player")) else {
             // Nothing playing anywhere. If our track was just playing, it ended.
             if wasPlayingOurTrack {
@@ -125,6 +178,14 @@ final class PlaybackController {
 
         isPlaying = state.isPlaying
         deviceName = state.device?.name
+        if let ms = state.progressMs {
+            // Assume Spotify read the position halfway through the round trip.
+            let mid = sent.addingTimeInterval(Date().timeIntervalSince(sent) / 2)
+            anchor = (Double(ms) / 1000, mid)
+        }
+        if let id = state.item?.id, id != beatTimesTrackID {
+            Task { await loadBeats(trackID: id) }
+        }
         if let item = state.item {
             nowPlaying = NowPlayingInfo(id: item.id, name: item.name,
                                         artist: item.artistNames, artworkURL: item.artworkURL)

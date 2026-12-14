@@ -30,11 +30,17 @@ struct DesignPlayerView: View {
             let sy = geo.size.height / Design.height
 
             ZStack(alignment: .topLeading) {
-                TimelineView(.animation(paused: reduceMotion)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
                     let frame = makeFrame(date: timeline.date)
-                    Canvas { context, size in
+                    Canvas(opaque: true, rendersAsynchronously: true) { context, size in
                         context.scaleBy(x: size.width / Design.width, y: size.height / Design.height)
+                        #if DEBUG
+                        let t0 = CACurrentMediaTime()
                         DesignStyles.draw(style, in: &context, frame)
+                        PerfLog.shared.record(style: style, draw: CACurrentMediaTime() - t0)
+                        #else
+                        DesignStyles.draw(style, in: &context, frame)
+                        #endif
                     }
                 }
                 .ignoresSafeArea()
@@ -86,7 +92,7 @@ struct DesignPlayerView: View {
             state.still()
         } else {
             state.step(date: date, v: v, bpm: mood.beatBPM(isDragging: isDragging),
-                       playing: playing, style: style, travel: travel)
+                       songBeat: mood.beatPosition(at: date), playing: playing, style: style, travel: travel)
         }
         let shownBPM = isDragging || state.demoFinger
             ? mood.targetBPM
@@ -256,3 +262,23 @@ struct DesignPlayerView: View {
         }
     }
 }
+
+#if DEBUG
+/// Debug-only frame stats, printed every 3 s with `-perfLog`.
+final class PerfLog {
+    static let shared = PerfLog()
+    private let on = ProcessInfo.processInfo.arguments.contains("-perfLog")
+    private var start = CACurrentMediaTime(), frames = 0, total = 0.0, worst = 0.0
+
+    func record(style: PlayerStyle, draw: Double) {
+        guard on else { return }
+        frames += 1; total += draw; worst = max(worst, draw)
+        let now = CACurrentMediaTime()
+        if now - start >= 3 {
+            NSLog("%@", String(format: "PERF %@ fps=%.1f draw_avg=%.2fms draw_max=%.2fms",
+                         style.rawValue, Double(frames) / (now - start), total / Double(frames) * 1000, worst * 1000))
+            start = now; frames = 0; total = 0; worst = 0
+        }
+    }
+}
+#endif

@@ -181,6 +181,20 @@ final class ServiceSession {
         }
     }
 
+    /// Seconds into the playing song, for beat-locked visuals.
+    func playbackPosition(at date: Date) -> Double? {
+        switch service {
+        case .spotify: spotifyPlayback.position(at: date)
+        case .appleMusic: amPlayback.position(at: date)
+        case nil: nil
+        }
+    }
+
+    /// Real beat times for the playing song, when the service provides them.
+    var beatTimes: [Double]? {
+        service == .spotify ? spotifyPlayback.beatTimes : nil
+    }
+
     var statusMessage: String? {
         switch service {
         case .spotify: spotifyPlayback.statusMessage

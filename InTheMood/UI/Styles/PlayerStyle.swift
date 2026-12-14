@@ -9,13 +9,11 @@ enum PlayerStyle: String, CaseIterable, Identifiable {
     case visualizer
     case water
     case neonTrail
-    case plasma
     case harp
     case dotGrid
     case elastic
     case tunnel
     case fireflies
-    case kaleidoscope
 
     static let storageKey = "playerStyle"
 
@@ -29,13 +27,11 @@ enum PlayerStyle: String, CaseIterable, Identifiable {
         case .visualizer: "21 Visualizer"
         case .water: "22 Water"
         case .neonTrail: "23 Neon Trail"
-        case .plasma: "24 Plasma"
         case .harp: "25 Harp"
         case .dotGrid: "26 Dot Grid"
         case .elastic: "27 Elastic"
         case .tunnel: "28 Tunnel"
         case .fireflies: "29 Fireflies"
-        case .kaleidoscope: "30 Kaleidoscope"
         }
     }
 

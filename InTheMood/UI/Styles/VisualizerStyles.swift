@@ -12,7 +12,7 @@ extension DesignStyles {
         let AC: [RGB] = [(90, 210, 225), (130, 140, 255), (214, 110, 255), (255, 84, 150), (255, 132, 48)]
         let accent = col(AC, v), ink = hex(0xF4F2FF)
         let cx = s.ox, cy = s.oy
-        let breath = f.live ? 0.5 + 0.5 * sin(s.time * 1.4) : 0.5
+        let breath = f.live ? 0.5 + 0.5 * sin(s.mt * 1.4) : 0.5
         let th = pulse * (0.3 + 0.7 * inten) + 0.25 * breath * (1 - inten) + (1 - dropK) * 0.9
         let sc = (1 + 0.14 * th) * (1 - 0.08 * s.grip)
         let R = 86 * sc, w = 0.3 + 0.7 * inten, r0 = R + 14
@@ -39,8 +39,8 @@ extension DesignStyles {
         for i in 0..<N {
             let k = Double(i <= N / 2 ? i : N - i)
             let a = Double(i) / Double(N) * .pi * 2 - .pi / 2, ca = cos(a), sa = sin(a)
-            let slow = 0.5 + 0.5 * sin(k * 0.45 + s.time * 1.2)
-            let fast = abs(sin(k * 1.7 + s.time * 2.3) * cos(k * 0.61 - s.time * 1.7))
+            let slow = 0.5 + 0.5 * sin(k * 0.45 + s.mt * 1.2)
+            let fast = abs(sin(k * 1.7 + s.mt * 2.3) * cos(k * 0.61 - s.mt * 1.7))
             let len = 5 + (10 + 64 * v) * ((1 - w) * slow * 0.6 + w * (0.25 + 0.75 * pulse) * fast) + (1 - dropK) * 30
             bars.segment(cx + r0 * ca, cy + r0 * sa, cx + (r0 + len) * ca, cy + (r0 + len) * sa)
             echo.segment(cx + (r0 + len + 9) * ca, cy + (r0 + len + 9) * sa,
@@ -107,7 +107,7 @@ extension DesignStyles {
 
         // Bars with glow
         c.drawLayer { l in
-            l.addFilter(.shadow(color: col(AC, v, 0.8), radius: (3 + 10 * inten + 6 * pulse * inten) / 2))
+            l.addFilter(.shadow(color: col(AC, v, 0.8), radius: (3 + 10 * inten + 6 * pulse * (0.4 + 0.6 * inten)) / 2))
             if sp > 0.05 {
                 l.stroke(ghost2, accent.opacity(0.22 * sp), 3)
                 l.stroke(ghost1, accent.opacity(0.42 * sp), 4)
@@ -153,7 +153,7 @@ extension DesignStyles {
                378, 108, anchor: .topTrailing, opacity: s.grip)
         track(c, f, ink: ink)
 
-        flash(g, col(AC, v, 0.1 * pulse * inten + 0.14 * (1 - dropK)))
+        flash(g, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.14 * (1 - dropK)))
     }
 
     // MARK: 22 Water
@@ -185,7 +185,7 @@ extension DesignStyles {
             for i in 0...16 {
                 let x = -7 + Double(i) * 26
                 let dc = hypot(x - 201, y0 - 437)
-                let dy = (1.5 + 5 * inten) * sin(x * 0.022 + s.time * (0.8 + 1.6 * v) + Double(j) * 0.9)
+                let dy = (1.5 + 5 * inten) * sin(x * 0.022 + s.mt * (0.8 + 1.6 * v) + Double(j) * 0.9)
                     + (4 + 16 * inten) * env * sin(dc * 0.045 - s.beat * tw) * exp(-dc / 260)
                 var fd = 0.0
                 for p in T {
@@ -229,8 +229,8 @@ extension DesignStyles {
         sourceLabel(c, f)
         number(c, f, font: .system(size: 112, weight: .light), size: 112, color: .white, centered: true, y: 372,
                mood: mood, glow: Color(.sRGB, red: 0, green: 20 / 255, blue: 40 / 255, opacity: 0.6), glowRadius: 12,
-               scale: 1 + 0.04 * pulse * inten,
-               dy: (f.live ? sin(s.time * 1.2) * 4 : 0) + pulse * inten * 5, tracking: -0.03)
+               scale: 1 + 0.04 * pulse * (0.4 + 0.6 * inten),
+               dy: (f.live ? sin(s.mt * 1.2) * 4 : 0) + pulse * (0.4 + 0.6 * inten) * 5, tracking: -0.03)
         hint(c, f)
         track(c, f)
     }
@@ -251,8 +251,8 @@ extension DesignStyles {
         var bars = Path()
         for i in 0..<30 {
             let k = abs(Double(i) - 14.5), x = 12 + Double(i) * 13
-            let slow = 0.5 + 0.5 * sin(k * 0.5 + s.time * 1.2)
-            let fast = abs(sin(k * 1.7 + s.time * 2.3) * cos(k * 0.61 - s.time * 1.7))
+            let slow = 0.5 + 0.5 * sin(k * 0.5 + s.mt * 1.2)
+            let fast = abs(sin(k * 1.7 + s.mt * 2.3) * cos(k * 0.61 - s.mt * 1.7))
             let h = 3 + (12 + 150 * v) * ((1 - w) * slow * 0.5 + w * (0.2 + 0.8 * pulse) * fast) * (1 - k / 26) + (1 - dropK) * 40
             bars.segment(x, 437 - h, x, 437 + h)
         }
@@ -278,87 +278,11 @@ extension DesignStyles {
         fingerRing(c, f)
         sourceLabel(c, f)
         number(c, f, font: .system(size: 96, weight: .heavy), size: 96, color: accent, centered: false, y: 104,
-               mood: mood, glow: col(AC, v, 0.7), glowRadius: (10 + 30 * inten + 20 * pulse * inten) / 2,
+               mood: mood, glow: col(AC, v, 0.7), glowRadius: (10 + 30 * inten + 20 * pulse * (0.4 + 0.6 * inten)) / 2,
                scale: 1 + 0.05 * pulse * (0.3 + inten), tracking: -0.04)
         hint(c, f)
         track(c, f)
-        flash(g, col(AC, v, 0.1 * pulse * inten + 0.12 * (1 - dropK)))
-    }
-
-    // MARK: 24 Plasma
-
-    static func plasma(_ g: inout GraphicsContext, _ f: DesignFrame) {
-        let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse, dropK = f.dropK
-        let BG: [RGB] = [(14, 10, 40), (30, 8, 44), (34, 10, 10)]
-        let AC: [RGB] = [(150, 130, 255), (255, 96, 224), (255, 176, 96)]
-        let accent = col(AC, v), cx = 201.0, cy = 420.0
-        let mood = v < 0.2 ? "Idle" : v < 0.45 ? "Charged" : v < 0.7 ? "Arcing" : v < 0.9 ? "Surging" : "Overload"
-        let n = 3 + Int((4 * v).rounded()) + (dropK < 1 ? 2 : 0)
-        let fdx = s.fx - cx, fdy = s.fy - cy, fd = max(hypot(fdx, fdy), 1), fr = min(fd, 176)
-        let tx = cx + fdx / fd * fr, ty = cy + fdy / fd * fr
-        let seedT = floor(s.time * 22)
-
-        g.radialBackground(center: CGPoint(x: 201, y: 0.48 * Design.height), inner: col(BG, v), outer: hex(0x04030A), at: 0.9)
-        var c = g
-        shake(&c, f)
-        var globe = Path(); globe.circle(cx, cy, 180)
-        c.drawLayer { l in
-            l.addFilter(.shadow(color: col(AC, v, 0.2 + 0.4 * inten), radius: (30 + 60 * inten + 30 * pulse * inten) / 2))
-            l.fill(globe, with: .radialGradient(
-                Gradient(stops: [.init(color: col(AC, v, 0.2 + 0.16 * inten + 0.12 * pulse), location: 0),
-                                 .init(color: col(AC, v, 0.04), location: 0.72)]),
-                center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: 254))
-        }
-        var arcs = Path()
-        for i in 0..<min(n, 9) {
-            let di = Double(i)
-            let ang = di * 0.7 * .pi + sin(s.time * (0.5 + rnd(di) * 0.9) + di * 2) * 0.9 + s.time * 0.12 * (i % 2 == 1 ? 1 : -1)
-            let wgt = (i % 3 == 0 ? 1 : i % 3 == 1 ? 0.8 : 0.12) * s.press
-            let ex = cx + cos(ang) * 176, ey = cy + sin(ang) * 176
-            let x1 = ex + (tx - ex) * wgt, y1 = ey + (ty - ey) * wgt
-            let len = max(hypot(x1 - cx, y1 - cy), 1), nx = -(y1 - cy) / len, ny = (x1 - cx) / len
-            let amp = (9 + 13 * inten) * (0.6 + 0.4 * pulse) * min(1, len / 120)
-            for k in 0...9 {
-                let u = Double(k) / 9
-                let o = (k == 0 || k == 9) ? 0
-                    : (rnd(di * 31 + Double(k) * 7 + seedT * 13) - 0.5) * 2 * amp * sin(.pi * u) + sin(u * 9 + s.time * 6 + di) * 4
-                let p = CGPoint(x: cx + (x1 - cx) * u + nx * o, y: cy + (y1 - cy) * u + ny * o)
-                if k == 0 { arcs.move(to: p) } else { arcs.addLine(to: p) }
-            }
-        }
-        c.drawLayer { l in
-            l.addFilter(.shadow(color: accent, radius: (5 + 9 * inten + 5 * pulse) / 2))
-            l.stroke(arcs, accent.opacity(0.3 + 0.3 * pulse + 0.2 * inten), 7)
-            l.stroke(arcs, .white, 2)
-        }
-        let coreR = 46 * (1 + 0.1 * pulse * (0.3 + inten) + (1 - dropK) * 0.4)
-        var core = Path(); core.circle(cx, cy, coreR)
-        c.drawLayer { l in
-            l.addFilter(.shadow(color: accent, radius: (26 + 40 * inten + 40 * pulse) / 2))
-            l.fill(core, with: .radialGradient(
-                Gradient(stops: [.init(color: .white, location: 0), .init(color: accent, location: 0.55),
-                                 .init(color: col(AC, v, 0.2), location: 1)]),
-                center: CGPoint(x: cx - coreR * 0.2, y: cy - coreR * 0.3), startRadius: 0, endRadius: coreR * 1.5))
-        }
-        let touchR = 60 * (0.5 + 0.3 * inten + 0.2 * pulse)
-        var touch = Path(); touch.circle(tx, ty, touchR)
-        var tl = c; tl.opacity = s.press * (0.6 + 0.4 * pulse)
-        tl.fill(touch, with: .radialGradient(
-            Gradient(stops: [.init(color: .white, location: 0), .init(color: col(AC, v, 0.7), location: 0.3),
-                             .init(color: .clear, location: 1)]),
-            center: CGPoint(x: tx, y: ty), startRadius: 0, endRadius: touchR))
-        c.fill(globe, with: .radialGradient(
-            Gradient(stops: [.init(color: .white.opacity(0.16), location: 0), .init(color: .clear, location: 0.36)]),
-            center: CGPoint(x: cx - 180 + 0.32 * 360, y: cy - 180 + 0.26 * 360), startRadius: 0, endRadius: 440))
-        c.stroke(globe, .white.opacity(0.28), 1.5)
-
-        fingerRing(c, f)
-        sourceLabel(c, f)
-        number(c, f, font: .system(size: 76, weight: .black).width(.expanded), size: 76, color: accent, centered: false,
-               y: 104, mood: mood, glow: col(AC, v, 0.8), glowRadius: (8 + 22 * inten) / 2,
-               scale: 1 + 0.04 * pulse * inten)
-        hint(c, f)
-        track(c, f, titleFont: .system(size: 20, weight: .bold).width(.expanded))
+        flash(g, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.12 * (1 - dropK)))
     }
 
     // MARK: 25 Harp
@@ -402,7 +326,7 @@ extension DesignStyles {
         fingerRing(c, f)
         sourceLabel(c, f)
         number(c, f, font: .system(size: 104, design: .serif), size: 104, color: accent, centered: false, y: 104,
-               mood: mood, glow: .black.opacity(0.85), glowRadius: 13, scale: 1 + 0.04 * pulse * inten)
+               mood: mood, glow: .black.opacity(0.85), glowRadius: 13, scale: 1 + 0.04 * pulse * (0.4 + 0.6 * inten))
         hint(c, f)
         track(c, f, titleFont: .system(size: 27, design: .serif), shadow: true)
     }
@@ -445,7 +369,7 @@ extension DesignStyles {
         fingerRing(c, f)
         sourceLabel(c, f)
         number(c, f, font: .system(size: 100, weight: .black), size: 100, color: .white, centered: false, y: 104,
-               mood: mood, glow: .black.opacity(0.9), glowRadius: 12, scale: 1 + 0.05 * pulse * inten, tracking: -0.03)
+               mood: mood, glow: .black.opacity(0.9), glowRadius: 12, scale: 1 + 0.05 * pulse * (0.4 + 0.6 * inten), tracking: -0.03)
         hint(c, f)
         track(c, f, titleFont: .system(size: 24, weight: .black), shadow: true)
     }
@@ -467,7 +391,7 @@ extension DesignStyles {
                 let span = x < s.px ? s.px + 6 : 408 - s.px
                 let sh = max(0, 1 - abs(x - s.px) / max(span, 1))
                 let y = 437 + pull * sh + A * k * sin(.pi * (x + 6) / 414) * (1 - 0.75 * sh * s.press)
-                    * sin(x * 0.09 + s.time * sp) * sin(x * 0.021 - s.time * 1.3)
+                    * sin(x * 0.09 + s.mt * sp) * sin(x * 0.021 - s.mt * 1.3)
                 pts.append(CGPoint(x: x, y: y))
                 x += 12
             }
@@ -485,7 +409,7 @@ extension DesignStyles {
         c.fill(fill, accent.opacity(0.14))
         c.stroke(e2, accent.opacity(0.3), 3)
         c.stroke(e1, accent.opacity(0.6), 4)
-        c.stroke(band, ink, 5 + 5 * inten + 2 * pulse * inten)
+        c.stroke(band, ink, 5 + 5 * inten + 2 * pulse * (0.4 + 0.6 * inten))
         var pins = Path(); pins.circle(4, 437, 9); pins.circle(398, 437, 9)
         c.fill(pins, ink)
         if s.press > 0.01 {
@@ -499,7 +423,7 @@ extension DesignStyles {
         fingerRing(c, f, ink: ink)
         sourceLabel(c, f, ink: ink)
         number(c, f, font: .system(size: 100, weight: .black).width(.expanded), size: 100, color: ink, centered: false,
-               y: 104, mood: mood, scale: 1 + 0.04 * pulse * inten, tracking: -0.03, subInk: ink)
+               y: 104, mood: mood, scale: 1 + 0.04 * pulse * (0.4 + 0.6 * inten), tracking: -0.03, subInk: ink)
         hint(c, f, ink: ink)
         track(c, f, titleFont: .system(size: 24, weight: .black), ink: ink)
     }
@@ -523,7 +447,7 @@ extension DesignStyles {
             let z = fract((Double(k) + s.phase * 0.55) / 14)
             let R = (12 + 480 * z * z) * beatK, u = pow(z, 1.3)
             let cx = s.vx + (201 - s.vx) * u, cy = s.vy + (437 - s.vy) * u
-            let rot = z * 0.9 + s.time * 0.1 + pulse * inten * 0.08
+            let rot = z * 0.9 + s.mt * 0.1 + pulse * (0.4 + 0.6 * inten) * 0.08
             let b = z < 0.36 ? 0 : z < 0.68 ? 1 : 2
             for sIdx in 0..<6 {
                 let a = rot + Double(sIdx) * .pi / 3
@@ -546,7 +470,7 @@ extension DesignStyles {
         sourceLabel(c, f)
         number(c, f, font: .system(size: 100, weight: .heavy).italic(), size: 100, color: .white, centered: false,
                y: 104, mood: mood, glow: col(AC, v, 0.9), glowRadius: (8 + 24 * inten) / 2,
-               scale: 1 + 0.05 * pulse * inten, tracking: -0.02)
+               scale: 1 + 0.05 * pulse * (0.4 + 0.6 * inten), tracking: -0.02)
         hint(c, f)
         track(c, f, titleFont: .system(size: 24, weight: .bold), shadow: true)
     }
@@ -568,9 +492,9 @@ extension DesignStyles {
         var halo = Path(), cores = Path(), tails = Path()
         for (i, p) in s.flies.enumerated() {
             let di = Double(i)
-            let tw = 0.6 + 0.4 * sin(s.time * (2 + rnd(di) * 3) + di)
+            let tw = 0.6 + 0.4 * sin(s.mt * (2 + rnd(di) * 3) + di)
             halo.circle(p[0], p[1], (6 + 5 * rnd(di + 3)) * (0.8 + 0.5 * pulse) * tw)
-            cores.circle(p[0], p[1], 1.6 + 1.6 * tw + pulse * inten)
+            cores.circle(p[0], p[1], 1.6 + 1.6 * tw + pulse * (0.4 + 0.6 * inten))
             tails.segment(p[0], p[1], p[0] - p[2] * 0.045, p[1] - p[3] * 0.045)
         }
         c.fill(halo, accent.opacity(0.2 + 0.14 * inten + 0.12 * pulse))
@@ -579,82 +503,9 @@ extension DesignStyles {
         fingerRing(c, f)
         sourceLabel(c, f)
         number(c, f, font: .system(size: 92, weight: .bold, design: .rounded), size: 92, color: accent, centered: true,
-               y: 372, mood: mood, glow: col(AC, v, 0.6), glowRadius: (10 + 26 * inten + 16 * pulse * inten) / 2,
+               y: 372, mood: mood, glow: col(AC, v, 0.6), glowRadius: (10 + 26 * inten + 16 * pulse * (0.4 + 0.6 * inten)) / 2,
                scale: 1 + 0.05 * pulse * (0.3 + inten), tracking: -0.02)
         hint(c, f)
         track(c, f, titleFont: .system(size: 24, weight: .bold, design: .rounded))
-    }
-
-    // MARK: 30 Kaleidoscope
-
-    static func kaleidoscope(_ g: inout GraphicsContext, _ f: DesignFrame) {
-        let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse, dropK = f.dropK
-        let BG: [RGB] = [(6, 32, 36), (30, 12, 46), (46, 8, 22)]
-        let AC: [RGB] = [(120, 230, 200), (250, 200, 110), (255, 92, 150)]
-        let A2: [RGB] = [(250, 212, 130), (255, 120, 200), (255, 222, 120)]
-        let accent = col(AC, v), second = col(A2, v)
-        let cx = 201.0, cy = 412.0, tw = Double.pi * 2
-        let th = pulse * (0.3 + 0.7 * inten) + (1 - dropK) * 0.8
-        let mood = v < 0.2 ? "Bloom" : v < 0.45 ? "Unfold" : v < 0.7 ? "Spin" : v < 0.9 ? "Blaze" : "Supernova"
-
-        g.radialBackground(center: CGPoint(x: 201, y: 0.47 * Design.height), inner: col(BG, v), outer: hex(0x040509), at: 0.92)
-        var c = g
-        shake(&c, f)
-        // Slowly turning wheel of faint wedges
-        var wheel = Path()
-        let rot = (s.phase * 8).truncatingRemainder(dividingBy: 360) * .pi / 180
-        for k in 0..<16 {
-            let a0 = rot + Double(k) * 22.5 * .pi / 180 - .pi / 2
-            wheel.move(to: CGPoint(x: cx, y: cy))
-            wheel.addArc(center: CGPoint(x: cx, y: cy), radius: 450, startAngle: .radians(a0),
-                         endAngle: .radians(a0 + 11.25 * .pi / 180), clockwise: false)
-            wheel.closeSubpath()
-        }
-        c.fill(wheel, .white.opacity(0.045))
-
-        func rose(_ R: Double, _ ph: Double, _ k: Double) -> Path {
-            var p = Path()
-            for i in 0...96 {
-                let a = Double(i) / 96 * tw, r = R * (1 + k * cos(8 * a + ph))
-                let pt = CGPoint(x: cx + cos(a) * r, y: cy + sin(a) * r)
-                if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-            }
-            p.closeSubpath()
-            return p
-        }
-        var dots = Path()
-        for i in 0..<16 {
-            let a = Double(i) / 16 * tw + s.phase * 0.25
-            dots.circle(cx + cos(a) * (178 + 14 * th), cy + sin(a) * (178 + 14 * th), 2.5 + 2.5 * th + Double(i % 2))
-        }
-        let T = s.trail.filter { s.time - $0.t < 1.4 }.map { (CGPoint(x: $0.x - cx, y: $0.y - cy), s.time - $0.t) }
-        let young = T.filter { $0.1 < 0.5 }.map(\.0), old = T.filter { $0.1 >= 0.42 }.map(\.0)
-        var M0 = Path(), M1 = Path()
-        for k in 0..<8 {
-            let ca = cos(Double(k) * .pi / 4), sa = sin(Double(k) * .pi / 4)
-            for sx in [1.0, -1.0] {
-                func map(_ p: CGPoint) -> CGPoint {
-                    CGPoint(x: cx + (p.x * sx) * ca - p.y * sa, y: cy + (p.x * sx) * sa + p.y * ca)
-                }
-                M0.smooth(young.map(map)); M1.smooth(old.map(map))
-            }
-        }
-        let ro1 = rose(96 * (1 + 0.12 * th), s.time * 0.4, 0.2 + 0.1 * inten)
-        let ro2 = rose(136 * (1 + 0.16 * th), -s.time * 0.3 + .pi / 8, 0.16 + 0.12 * inten)
-        c.drawLayer { l in
-            l.addFilter(.shadow(color: col(AC, v, 0.8), radius: (3 + 9 * inten + 4 * pulse) / 2))
-            l.stroke(M1, accent.opacity(0.6), 2)
-            l.stroke(M0, .white, 3.2)
-            l.stroke(ro2, second.opacity(0.8), 2)
-            l.fill(ro1, col(AC, v, 0.12 + 0.2 * th))
-            l.stroke(ro1, accent, 2.6)
-            l.fill(dots, second)
-        }
-        fingerRing(c, f)
-        sourceLabel(c, f)
-        number(c, f, font: .system(size: 60, weight: .bold), size: 60, color: .white, centered: true, y: 372,
-               mood: mood, glow: .black.opacity(0.7), glowRadius: 8, scale: 1 + 0.06 * th)
-        hint(c, f)
-        track(c, f, titleFont: .system(size: 24, weight: .bold))
     }
 }

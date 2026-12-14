@@ -54,9 +54,49 @@ final class MoodSession {
 
     func togglePlayPause() async {
         #if DEBUG
-        if demoNowPlaying != nil { demoIsPlaying.toggle(); return }
+        if demoNowPlaying != nil {
+            let now = Date()
+            demoAnchor = (demoAnchor.seconds + (demoIsPlaying ? now.timeIntervalSince(demoAnchor.at) : 0), now)
+            demoIsPlaying.toggle()
+            return
+        }
         #endif
         await services.togglePlayPause()
+    }
+
+    /// How far into the playing song we are, in beats (fractional). Uses the
+    /// song's real beat grid when the service has one, else its tempo and
+    /// playback position — in that case the first beat is assumed at 0:00.
+    /// nil when no song with a known tempo is playing.
+    func beatPosition(at date: Date) -> Double? {
+        #if DEBUG
+        if demoNowPlaying != nil {
+            guard let bpm = tempo(forTrackID: demoNowPlaying?.id) else { return nil }
+            let seconds = demoAnchor.seconds + (demoIsPlaying ? date.timeIntervalSince(demoAnchor.at) : 0)
+            return seconds * Double(bpm) / 60
+        }
+        #endif
+        guard let seconds = services.playbackPosition(at: date) else { return nil }
+        if let beats = services.beatTimes, beats.count > 1 {
+            return Self.beatIndex(seconds, in: beats)
+        }
+        guard let id = nowPlaying?.id, let bpm = tempoByID[id] else { return nil }
+        return seconds * bpm / 60
+    }
+
+    /// Fractional beat number for a time, from a sorted list of beat starts.
+    static func beatIndex(_ t: Double, in beats: [Double]) -> Double {
+        if t <= beats[0] {
+            let len = beats[1] - beats[0]
+            return (t - beats[0]) / max(len, 0.2)
+        }
+        var lo = 0, hi = beats.count - 1
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2
+            if beats[mid] <= t { lo = mid } else { hi = mid - 1 }
+        }
+        let len = lo + 1 < beats.count ? beats[lo + 1] - beats[lo] : beats[lo] - beats[lo - 1]
+        return Double(lo) + (t - beats[lo]) / max(len, 0.2)
     }
 
     /// BPM to animate to: the playing song's real tempo when known.
@@ -100,6 +140,8 @@ final class MoodSession {
         if demoNowPlaying != nil {
             demoNowPlaying = NowPlayingInfo(id: pick.track.id, name: pick.track.name,
                                             artist: pick.track.artist, artworkURL: nil)
+            demoAnchor = (0, Date())
+            demoIsPlaying = true
             dropCount += 1
             return
         }
@@ -135,7 +177,11 @@ final class MoodSession {
         demoNowPlaying = NowPlayingInfo(id: pick.id, name: pick.track.name,
                                         artist: pick.track.artist, artworkURL: nil)
         demoIsPlaying = true
+        demoAnchor = (0, Date())
     }
+
+    /// Demo songs "start" when picked, so the pulse runs at their stated BPM.
+    private var demoAnchor: (seconds: Double, at: Date) = (0, Date())
 
     /// Whether the demo "song" is playing (play/pause toggles it).
     var demoIsPlaying = true

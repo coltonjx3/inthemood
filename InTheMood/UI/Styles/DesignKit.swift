@@ -125,6 +125,10 @@ struct TrailPoint {
 /// A plain class: mutating it never triggers a SwiftUI update.
 final class DesignState {
     var time = 0.0, beat = 0.0, phase = 0.0, drop = -9.0
+    /// Musical time: advances in a surge on every beat, then glides (about
+    /// one unit per second at 120 BPM). Ambient motion runs on this so it
+    /// moves with the music instead of on its own clock.
+    var mt = 0.0
     var grip = 0.0, press = 0.0
     var fx = 201.0, fy = 437.0, pfx = 201.0, pfy = 437.0, fvx = 0.0, fvy = 0.0
     var trail: [TrailPoint] = []
@@ -162,7 +166,10 @@ final class DesignState {
     var holding: Bool { dragging || demoFinger }
 
     /// Advance one frame. `v` is the slider value, `bpm` the beat tempo.
-    func step(date: Date, v: Double, bpm: Double, playing: Bool, style: PlayerStyle, travel: Double) {
+    /// `songBeat` is the playing song's position in beats; without it the beat
+    /// free-runs at `bpm`.
+    func step(date: Date, v: Double, bpm: Double, songBeat: Double?, playing: Bool,
+              style: PlayerStyle, travel: Double) {
         guard let previous = last else { last = date; return }
         let dt = min(0.05, date.timeIntervalSince(previous))
         last = date
@@ -174,10 +181,20 @@ final class DesignState {
             fy = 437 + (0.5 - v) * travel * 0.92
         }
         grip += ((holding ? 1 : 0) - grip) * min(1, dt * 14)
-        if playing {
+        let before = beat
+        if let songBeat {
+            // Follow the song. Small differences (poll corrections) are eased
+            // out; a seek or a new song snaps.
+            let next = beat + (playing ? dt * bpm / 60 : 0)
+            beat = abs(songBeat - next) > 0.5 ? songBeat : next + (songBeat - next) * min(1, dt * 6)
+        } else if playing {
             beat += dt * bpm / 60
-            phase += dt * (0.15 + pow(v, 1.6) * 3.35)
         }
+        var dg = Self.groove(beat) - Self.groove(before)
+        if !(0...1.5).contains(dg) { dg = 0 }   // jumps don't fling everything forward
+        if !playing { dg += dt * 0.12 }          // a slow idle drift while paused
+        mt += dg * 0.5
+        phase += dg * 0.5 * (0.15 + pow(v, 1.6) * 3.35)
         fvx += (max(-2500, min(2500, (fx - pfx) / dt)) - fvx) * min(1, dt * 12)
         fvy += (max(-2500, min(2500, (fy - pfy) / dt)) - fvy) * min(1, dt * 12)
         pfx = fx; pfy = fy
@@ -187,6 +204,12 @@ final class DesignState {
             if trail.count > 60 { trail.removeFirst() }
         }
         tick(dt: dt, v: v, style: style, bpm: bpm)
+    }
+
+    /// Beat count shaped so each beat lands as a quick surge that settles.
+    static func groove(_ b: Double) -> Double {
+        let f = fract(b)
+        return floor(b) + 1 - pow(1 - f, 3)
     }
 
     /// Reduce Motion: no clock, just reflect the finger.
@@ -282,16 +305,17 @@ final class DesignState {
             let hx = held ? fx : 201, hy = held ? fy : 420
             for i in flies.indices {
                 let di = Double(i)
-                let ang = di * 2.399 + time * (0.5 + rnd(di) * 0.9) * (0.6 + 2 * v) * (i % 2 == 1 ? 1 : -1)
+                let ang = di * 2.399 + mt * (0.5 + rnd(di) * 0.9) * (0.6 + 2 * v) * (i % 2 == 1 ? 1 : -1)
                 let r = held ? 16 + rnd(di + 50) * 70 : 104 + rnd(di + 90) * 76
                 let tx = hx + cos(ang) * r, ty = hy + sin(ang) * r
                 let k = 14 + 34 * rnd(di + 7)
                 var p = flies[i]
-                p[2] += ((tx - p[0]) * k - p[2] * 5.5 + (Double.random(in: 0..<1) - 0.5) * 900 * (0.15 + inten)) * dt
-                p[3] += ((ty - p[1]) * k - p[3] * 5.5 + (Double.random(in: 0..<1) - 0.5) * 900 * (0.15 + inten)) * dt
+                p[2] += ((tx - p[0]) * k - p[2] * 5.5 + (Double.random(in: 0..<1) - 0.5) * 420 * (0.1 + inten)) * dt
+                p[3] += ((ty - p[1]) * k - p[3] * 5.5 + (Double.random(in: 0..<1) - 0.5) * 420 * (0.1 + inten)) * dt
                 if kick {
                     let dx = p[0] - hx, dy = p[1] - hy, d = max(hypot(dx, dy), 1)
-                    p[2] += dx / d * (30 + 260 * inten); p[3] += dy / d * (30 + 260 * inten)
+                    let hit = (b.isMultiple(of: 4) ? 1.3 : 1) * (90 + 260 * inten)
+                    p[2] += dx / d * hit; p[3] += dy / d * hit
                 }
                 p[0] += p[2] * dt; p[1] += p[3] * dt
                 flies[i] = p
@@ -315,7 +339,13 @@ struct DesignFrame {
 
     var inten: Double { max(0, (v - 0.45) / 0.55) }
     var top: Double { live ? max(0, (v - 0.85) / 0.15) : 0 }
-    var pulse: Double { live && playing ? pow(1 - fract(s.beat), 6) : 0 }
+    /// Beat hit: jumps to 1 on each beat and decays fast; every 4th beat
+    /// hits hardest (the downbeat is estimated when the song has no beat grid).
+    var pulse: Double {
+        guard live && playing else { return 0 }
+        let accent = Int(floor(s.beat)).isMultiple(of: 4) ? 1 : 0.72
+        return pow(1 - fract(s.beat), 6) * accent
+    }
     var dropK: Double { live ? min(1, (s.time - s.drop) / 0.6) : 1 }
     let playing: Bool
 }
