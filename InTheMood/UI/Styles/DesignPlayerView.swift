@@ -31,7 +31,13 @@ struct DesignPlayerView: View {
 
             ZStack(alignment: .topLeading) {
                 TimelineView(.animation(minimumInterval: 1.0 / 75, paused: reduceMotion)) { timeline in  // ≤ 60 fps on 120 Hz screens
+                    #if DEBUG
+                    let s0 = CACurrentMediaTime()
                     let frame = makeFrame(date: timeline.date)
+                    let _ = PerfLog.shared.recordStep(CACurrentMediaTime() - s0)
+                    #else
+                    let frame = makeFrame(date: timeline.date)
+                    #endif
                     Canvas(opaque: true, rendersAsynchronously: true) { context, size in
                         context.scaleBy(x: size.width / Design.width, y: size.height / Design.height)
                         #if DEBUG
@@ -287,6 +293,15 @@ final class PerfLog: NSObject {
     private var link: CADisplayLink?
     private var ticks = 0, late = 0, lastTick = 0.0, worstGap = 0.0
 
+    private var steps = 0, stepTotal = 0.0, stepWorst = 0.0
+
+    /// Time spent updating the frame's state (Adaptive's point field lives here).
+    func recordStep(_ t: Double) {
+        guard on else { return }
+        lock.lock(); defer { lock.unlock() }
+        steps += 1; stepTotal += t; stepWorst = max(stepWorst, t)
+    }
+
     func record(style: PlayerStyle, draw: Double) {
         guard on else { return }
         lock.lock(); defer { lock.unlock() }
@@ -318,9 +333,11 @@ final class PerfLog: NSObject {
         guard t - start >= 3 else { return }
         lock.lock()
         let span = t - start
-        NSLog("%@", String(format: "PERF %@ link=%.1f/s dropped=%d worst_gap=%.0fms canvas=%.1f/s draw_avg=%.2fms draw_max=%.2fms",
+        NSLog("%@", String(format: "PERF %@ link=%.1f/s dropped=%d worst_gap=%.0fms canvas=%.1f/s draw_avg=%.2fms draw_max=%.2fms step_avg=%.2fms step_max=%.2fms",
                            style, Double(ticks) / span, late, worstGap * 1000, Double(draws) / span,
-                           draws > 0 ? total / Double(draws) * 1000 : 0, worst * 1000))
+                           draws > 0 ? total / Double(draws) * 1000 : 0, worst * 1000,
+                           steps > 0 ? stepTotal / Double(steps) * 1000 : 0, stepWorst * 1000))
+        steps = 0; stepTotal = 0; stepWorst = 0
         start = t; draws = 0; total = 0; worst = 0; ticks = 0; late = 0; worstGap = 0
         lock.unlock()
     }

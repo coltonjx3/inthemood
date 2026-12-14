@@ -175,12 +175,12 @@ final class MoodSession {
         picks += pool.filter { $0.track.name.localizedCaseInsensitiveContains("good days") }
         for t in picks {
             guard let p = vibePoint(forTrackID: t.id) else { continue }
-            let scene = AdaptiveMap.nearest((p.intensity, p.character ?? 0.5), current: .water, .water).0
+            let scene = AdaptiveMap.nearestName((p.intensity, p.character ?? 0.5))
             let f = t.features
             NSLog("%@", String(format: "VIBE %@ — %@ | int %.2f char %.2f | energy %.2f valence %.2f acoustic %.2f tempo %.0f → %@",
                                t.track.name, t.track.artist, p.intensity, p.character ?? -1,
                                f?.energy ?? -1, f?.valence ?? -1, f?.acousticness ?? -1, f?.tempo ?? 0,
-                               AdaptiveMap.name(scene)))
+                               scene))
         }
         NSLog("VIBE %d of %d tracks have character data", known.count, pool.count)
     }

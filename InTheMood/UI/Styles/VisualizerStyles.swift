@@ -8,8 +8,8 @@ extension DesignStyles {
 
     static func visualizer(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse, dropK = f.dropK
-        let BG: [RGB] = f.bg([(8, 16, 34), (20, 12, 44), (38, 8, 30), (42, 12, 6)])
-        let AC: [RGB] = f.ac([(90, 210, 225), (130, 140, 255), (214, 110, 255), (255, 84, 150), (255, 132, 48)])
+        let BG: [RGB] = [(8, 16, 34), (20, 12, 44), (38, 8, 30), (42, 12, 6)]
+        let AC: [RGB] = [(90, 210, 225), (130, 140, 255), (214, 110, 255), (255, 84, 150), (255, 132, 48)]
         let accent = col(AC, v), ink = hex(0xF4F2FF)
         let cx = s.ox, cy = s.oy
         let breath = f.live ? 0.5 + 0.5 * sin(s.mt * 1.4) : 0.5
@@ -136,26 +136,24 @@ extension DesignStyles {
         var o = c
         o.translateBy(x: cx, y: cy); o.scaleBy(x: sc, y: sc)
         let dark = hex(0x0B0A18)
-        if f.chrome {
-            let orbWord = Text(mood.uppercased()).font(.system(size: 30, weight: .heavy)).tracking(-0.5).foregroundStyle(dark)
-            var ow = o
-            let ofit = ow.fitScale(orbWord, maxWidth: 140)
-            ow.scaleBy(x: ofit, y: ofit)
-            ow.draw(orbWord, at: CGPoint(x: 0, y: -6), anchor: .center)
-            o.draw(Text(f.pips).font(.system(size: 10)).tracking(2).foregroundStyle(dark),
-                   at: CGPoint(x: 0, y: 24), anchor: .center)
+        let orbWord = Text(mood.uppercased()).font(.system(size: 30, weight: .heavy)).tracking(-0.5).foregroundStyle(dark)
+        var ow = o
+        let ofit = ow.fitScale(orbWord, maxWidth: 140)
+        ow.scaleBy(x: ofit, y: ofit)
+        ow.draw(orbWord, at: CGPoint(x: 0, y: -6), anchor: .center)
+        o.draw(Text(f.pips).font(.system(size: 10)).tracking(2).foregroundStyle(dark),
+               at: CGPoint(x: 0, y: 24), anchor: .center)
 
-            // Resting labels, and the readout while holding
-            c.text(Text(mood.uppercased()).font(.system(size: 22, weight: .heavy)).tracking(6.6).foregroundStyle(accent),
-                   201, 632, anchor: .top, opacity: 1 - s.grip)
-            c.text(Text("Press and hold anywhere, then slide up or down").font(.system(size: 13)).foregroundStyle(ink.opacity(0.8)),
-                   201, 668, anchor: .top, opacity: 1 - s.grip)
-            sourceLabel(c, f, ink: ink)
-            c.text(Text(mood.uppercased()).font(.system(size: 34, weight: .heavy)).tracking(-0.5).foregroundStyle(accent),
-                   378, 62, anchor: .topTrailing, opacity: s.grip)
-            c.text(Text("INTENSITY  \(f.pips)").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(ink),
-                   378, 108, anchor: .topTrailing, opacity: s.grip)
-        }
+        // Resting labels, and the readout while holding
+        c.text(Text(mood.uppercased()).font(.system(size: 22, weight: .heavy)).tracking(6.6).foregroundStyle(accent),
+               201, 632, anchor: .top, opacity: 1 - s.grip)
+        c.text(Text("Press and hold anywhere, then slide up or down").font(.system(size: 13)).foregroundStyle(ink.opacity(0.8)),
+               201, 668, anchor: .top, opacity: 1 - s.grip)
+        sourceLabel(c, f, ink: ink)
+        c.text(Text(mood.uppercased()).font(.system(size: 34, weight: .heavy)).tracking(-0.5).foregroundStyle(accent),
+               378, 62, anchor: .topTrailing, opacity: s.grip)
+        c.text(Text("INTENSITY  \(f.pips)").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(ink),
+               378, 108, anchor: .topTrailing, opacity: s.grip)
         track(c, f, ink: ink)
 
         flash(g, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.14 * (1 - dropK)))
@@ -165,8 +163,8 @@ extension DesignStyles {
 
     static func water(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse
-        let BG: [RGB] = f.bg([(5, 30, 46), (4, 36, 70), (10, 30, 92)])
-        let AC: [RGB] = f.ac([(130, 226, 224), (104, 204, 255), (220, 246, 255)])
+        let BG: [RGB] = [(5, 30, 46), (4, 36, 70), (10, 30, 92)]
+        let AC: [RGB] = [(130, 226, 224), (104, 204, 255), (220, 246, 255)]
         let accent = col(AC, v)
         let mood = v < 0.2 ? "Still" : v < 0.45 ? "Drifting" : v < 0.7 ? "Flowing" : v < 0.9 ? "Rapids" : "Storm"
 
@@ -244,8 +242,8 @@ extension DesignStyles {
 
     static func neonTrail(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse, dropK = f.dropK
-        let BG: [RGB] = f.bg([(8, 14, 30), (18, 10, 40), (34, 6, 30), (36, 14, 4)])
-        let AC: [RGB] = f.ac([(90, 220, 255), (150, 130, 255), (255, 80, 190), (255, 210, 90)])
+        let BG: [RGB] = [(8, 14, 30), (18, 10, 40), (34, 6, 30), (36, 14, 4)]
+        let AC: [RGB] = [(90, 220, 255), (150, 130, 255), (255, 80, 190), (255, 210, 90)]
         let accent = col(AC, v), w = 0.3 + 0.7 * inten
         let mood = v < 0.2 ? "Glow" : v < 0.45 ? "Flow" : v < 0.7 ? "Bright" : v < 0.9 ? "Blaze" : "Overload"
 
@@ -294,8 +292,8 @@ extension DesignStyles {
 
     static func harp(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse
-        let BG: [RGB] = f.bg([(14, 24, 22), (30, 20, 14), (44, 10, 12)])
-        let AC: [RGB] = f.ac([(232, 204, 146), (255, 176, 96), (255, 104, 84)])
+        let BG: [RGB] = [(14, 24, 22), (30, 20, 14), (44, 10, 12)]
+        let AC: [RGB] = [(232, 204, 146), (255, 176, 96), (255, 104, 84)]
         let accent = col(AC, v), dim = col(AC, v, 0.5)
         let mood = v < 0.2 ? "Lullaby" : v < 0.45 ? "Gentle" : v < 0.7 ? "Lively" : v < 0.9 ? "Fiery" : "Furioso"
 
@@ -340,8 +338,8 @@ extension DesignStyles {
 
     static func dotGrid(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse, dropK = f.dropK
-        let BG: [RGB] = f.bg([(10, 22, 36), (26, 22, 12), (40, 8, 10)])
-        let AC: [RGB] = f.ac([(140, 232, 204), (255, 220, 120), (255, 96, 96)])
+        let BG: [RGB] = [(10, 22, 36), (26, 22, 12), (40, 8, 10)]
+        let AC: [RGB] = [(140, 232, 204), (255, 220, 120), (255, 96, 96)]
         let mood = v < 0.2 ? "Calm" : v < 0.45 ? "Steady" : v < 0.7 ? "Pulsing" : v < 0.9 ? "Racing" : "Maxed"
         let tw = Double.pi * 2
         let lag = s.trail.count > 8 ? s.trail[s.trail.count - 8] : nil
@@ -383,9 +381,9 @@ extension DesignStyles {
 
     static func elastic(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse
-        let BG: [RGB] = f.bg([(245, 243, 236), (255, 226, 150), (255, 122, 86)])
-        let AC: [RGB] = f.ac([(70, 112, 255), (232, 60, 40), (255, 255, 255)])
-        let accent = col(AC, v), ink = f.palette == nil ? hex(0x15120F) : Color.white  // dark inside Adaptive
+        let BG: [RGB] = [(245, 243, 236), (255, 226, 150), (255, 122, 86)]
+        let AC: [RGB] = [(70, 112, 255), (232, 60, 40), (255, 255, 255)]
+        let accent = col(AC, v), ink = hex(0x15120F)
         let mood = v < 0.2 ? "Slack" : v < 0.45 ? "Loose" : v < 0.7 ? "Taut" : v < 0.9 ? "Tight" : "Snapping"
         let A = (5 + 34 * inten) * (0.3 + 0.7 * pulse) + 3, sp = 2 + 6 * v
 
@@ -437,8 +435,8 @@ extension DesignStyles {
 
     static func tunnel(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse, dropK = f.dropK
-        let BG: [RGB] = f.bg([(10, 12, 40), (24, 8, 44), (30, 4, 26), (16, 10, 2)])
-        let AC: [RGB] = f.ac([(130, 160, 255), (200, 120, 255), (255, 80, 170), (255, 220, 80)])
+        let BG: [RGB] = [(10, 12, 40), (24, 8, 44), (30, 4, 26), (16, 10, 2)]
+        let AC: [RGB] = [(130, 160, 255), (200, 120, 255), (255, 80, 170), (255, 220, 80)]
         let accent = col(AC, v), near = col(AC, min(1, v + 0.12))
         let mood = v < 0.2 ? "Drift" : v < 0.45 ? "Glide" : v < 0.7 ? "Rush" : v < 0.9 ? "Dive" : "Freefall"
         let beatK = 1 + 0.08 * pulse * (0.3 + inten) + (1 - dropK) * 0.15
@@ -484,8 +482,8 @@ extension DesignStyles {
 
     static func fireflies(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse
-        let BG: [RGB] = f.bg([(8, 24, 26), (24, 20, 10), (40, 10, 6)])
-        let AC: [RGB] = f.ac([(214, 255, 150), (255, 214, 110), (255, 122, 60)])
+        let BG: [RGB] = [(8, 24, 26), (24, 20, 10), (40, 10, 6)]
+        let AC: [RGB] = [(214, 255, 150), (255, 214, 110), (255, 122, 60)]
         let accent = col(AC, v)
         let mood = v < 0.2 ? "Dusk" : v < 0.45 ? "Glow" : v < 0.7 ? "Dance" : v < 0.9 ? "Swirl" : "Wildfire"
 

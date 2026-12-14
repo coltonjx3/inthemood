@@ -211,7 +211,7 @@ final class DesignState {
         }
         if style == .adaptive {
             stepAdaptive(dt: dt, bpm: bpm)
-            for scene in AdaptiveMap.scenes { tick(dt: dt, v: v, style: scene.style, bpm: bpm) }
+            field.update(self, dt: dt, v: v, playing: playing, live: true)
         } else {
             tick(dt: dt, v: v, style: style, bpm: bpm)
         }
@@ -229,9 +229,8 @@ final class DesignState {
     /// set each frame by the view; `mapPoint` eases toward it.
     var mapTarget = (0.5, 0.5), mapPoint = (0.5, 0.5)
     var mapFast = false
-    /// The two scenes on screen and how much of the second shows (0...1).
-    var sceneA = PlayerStyle.water, sceneB = PlayerStyle.fireflies
-    var sceneMix = 0.0
+    /// Adaptive's point field.
+    let field = AdaptiveField()
     private var mapStarted = false
 
     /// A song-change target waiting for the next beat to start its settle.
@@ -255,40 +254,15 @@ final class DesignState {
         let k = min(1, dt * (mapFast ? 6 : max(1.2, bpm / 60 * 1.6)))
         mapPoint.0 += (settleTarget.0 - mapPoint.0) * k
         mapPoint.1 += (settleTarget.1 - mapPoint.1) * k
-        let (near, second, share) = AdaptiveMap.nearest(mapPoint, current: sceneA, sceneB)
-        settleScenes(near: near, second: second, share: share, dt: dt)
-    }
-
-    /// Two scenes at most; weights move continuously. Scenes are opaque, so
-    /// "A under B at m" equals "B under A at 1 − m": the pair can be flipped
-    /// freely, and the fading-out one replaced once it's invisible. A fast
-    /// slide therefore passes through each scene on the way.
-    private func settleScenes(near: PlayerStyle, second: PlayerStyle, share: Double, dt: Double) {
-        if near != sceneA && near != sceneB {
-            // Bring `near` in by replacing whichever scene is fading out.
-            if sceneMix < 0.5 {
-                if sceneMix < 0.02 { sceneB = near } else { sceneMix += (0 - sceneMix) * min(1, dt * 12) }
-            } else {
-                if sceneMix > 0.98 { sceneA = sceneB; sceneB = near; sceneMix = 0 }
-                else { sceneMix += (1 - sceneMix) * min(1, dt * 12) }
-            }
-            return
-        }
-        // Normalise so A is the nearest.
-        if near == sceneB { swap(&sceneA, &sceneB); sceneMix = 1 - sceneMix }
-        if second != sceneB && sceneMix < 0.02 { sceneB = second }
-        let wanted = second == sceneB ? share : 0
-        sceneMix += (wanted - sceneMix) * min(1, dt * (mapFast ? 10 : 4))
     }
 
     /// Reduce Motion: no clock, just reflect the finger.
     func still() {
         mapPoint = mapTarget
-        sceneA = AdaptiveMap.nearest(mapPoint, current: sceneA, sceneB).0
-        sceneMix = 0
         grip = dragging ? 1 : 0
         press = grip
         ox = dragging ? fx : 201; oy = dragging ? fy : 400
+        field.update(self, dt: 1 / 60, v: 0.5, playing: false, live: false)
     }
 
     private func tick(dt: Double, v: Double, style: PlayerStyle, bpm: Double) {
@@ -424,12 +398,6 @@ struct DesignFrame {
     }
     var dropK: Double { live ? min(1, (s.time - s.drop) / 0.6) : 1 }
     let playing: Bool
-    /// Adaptive's shared colours: when set, every scene uses these instead of
-    /// its own colour stops, so a blend reads as one visual.
-    var palette: (bg: RGB, ac: RGB)? = nil
-    func bg(_ own: [RGB]) -> [RGB] { palette.map { [$0.bg, $0.bg] } ?? own }
-    func ac(_ own: [RGB]) -> [RGB] { palette.map { [$0.ac, $0.ac] } ?? own }
-
     /// false when a scene is drawn inside Adaptive (which draws its own labels).
     var chrome = true
     /// 06 only: pre-rendered type (made on the main thread).
