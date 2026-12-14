@@ -19,8 +19,10 @@ immediately switches to a track whose tempo + energy match.
 - **Whole library by default** — after connecting, the app loads
   Everything (liked songs + all playlists, deduped). Narrow it from ⋯ →
   Choose music.
-- **Tempo slider** — a big vertical slider from 60 BPM (bottom, chill) to
-  180 BPM (top, intense). Tracks are matched on tempo alone. Releasing the
+- **Intensity slider** — chill at the bottom, intense at the top; the screen
+  shows a mood word, not a BPM number. Tracks are matched on a blend of
+  tempo, energy, loudness and danceability (`AppConfig.matchMode` switches
+  to tempo only; weights in `VibeEngine.blendWeights`). Releasing the
   slider picks a near-match (with slight randomness, avoiding recent
   repeats) and starts it right away. The whole screen slows down and cools
   off as you drag down, and speeds up and heats up as you crank it.
@@ -87,4 +89,5 @@ connect.
 - The simulator can't install Spotify, but playback still works from the
   simulator: it controls Spotify on your Mac/phone.
 - "Everything" mode caps at 2,000 tracks (see `AppConfig.maxTracks`).
-- Vibe tuning knobs (BPM window, tempo/energy blend) are in `AppConfig.swift`.
+- Vibe tuning knobs: match mode and tempo range in `AppConfig.swift`, blend weights in `VibeEngine.swift`.
+- Visuals pulse on the playing song's beat, timed from its tempo and playback position (Spotify's beat-grid endpoint is closed to this app, so the first beat is assumed at 0:00).

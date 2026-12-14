@@ -71,9 +71,14 @@ enum DesignStyles {
         let oy = y + dy + blockH / 2
         l.translateBy(x: x, y: oy); l.scaleBy(x: scale, y: scale); l.translateBy(x: -x, y: -oy)
         let anchor: UnitPoint = centered ? .top : .topLeading
-        l.text(Text(f.bpmText).font(font).monospacedDigit().tracking(tracking * size).foregroundStyle(color),
-               x, y + dy - size * 0.1, anchor: anchor, glow: glow, glowRadius: glowRadius)
-        l.text(Text("BPM · \(mood)".uppercased()).font(.system(size: 12, weight: .semibold)).tracking(2.16)
+        // The mood word is the headline; it shrinks to fit long words.
+        let word = Text(mood).font(font).tracking(tracking * size).foregroundStyle(color)
+        let fit = l.fitScale(word, maxWidth: Design.width - 48)
+        var w = l
+        let wy = y + dy - size * 0.1 + size * 0.5
+        w.translateBy(x: x, y: wy); w.scaleBy(x: fit, y: fit); w.translateBy(x: -x, y: -wy)
+        w.text(word, x, y + dy - size * 0.1, anchor: anchor, glow: glow, glowRadius: glowRadius)
+        l.text(Text("INTENSITY  \(f.pips)").font(.system(size: 12, weight: .semibold)).tracking(2.16)
                 .foregroundStyle(subInk), x, y + dy + size * 0.95 + 8, anchor: anchor)
     }
 
@@ -179,13 +184,14 @@ extension DesignStyles {
         n.scaleBy(x: 1 + 0.05 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick,
                   y: (1 + 1.05 * v * v) * (1 + 0.06 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick))
         n.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-9 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
-        n.draw(Text(f.bpmText).font(numFont).monospacedDigit().tracking((0.04 - 0.07 * v) * size)
-                .foregroundStyle(ink), at: .zero, anchor: .center)
+        let headline = Text(mood.uppercased()).font(numFont).tracking((0.04 - 0.07 * v) * size).foregroundStyle(ink)
+        let fit = n.fitScale(headline, maxWidth: 340)
+        n.scaleBy(x: fit, y: fit)
+        n.draw(headline, at: .zero, anchor: .center)
 
         // Mood + BPM line
-        g.text(Text(mood.uppercased()).font(.system(size: 34, weight: BigTypeLook.weight(200 + 800 * v)))
-                .tracking((0.3 - 0.3 * v) * 34).foregroundStyle(ink), 24, 600)
-        g.text(Text("BPM").font(.system(size: 13, weight: .semibold)).tracking(2.08).foregroundStyle(ink),
+        g.text(Text(f.pips).font(.system(size: 26)).tracking(6).foregroundStyle(ink), 24, 606)
+        g.text(Text("INTENSITY").font(.system(size: 13, weight: .semibold)).tracking(2.08).foregroundStyle(ink),
                378, 636, anchor: .bottomTrailing)
 
         // Rail on the right edge
@@ -280,12 +286,16 @@ extension DesignStyles {
 
         // Readout
         let mood = v < 0.2 ? "LOW" : v < 0.42 ? "WARM" : v < 0.7 ? "LOUD" : v < 0.88 ? "HOT" : "CLIPPING"
-        g.text(Text(f.bpmText).font(.system(size: 92, weight: .bold, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(rgb(topC)), 24, 666,
-               glow: rgb(topC, 0.7), glowRadius: (10 + 20 * inten + 14 * pulse * (0.4 + 0.6 * inten)) / 2)
-        g.text(Text("BPM").font(.system(size: 13, weight: .semibold)).tracking(2.6)
-                .foregroundStyle(ink.opacity(0.78)), 378, 690, anchor: .topTrailing)
-        g.text(Text(mood).font(.system(size: 22, weight: .bold, design: .monospaced)).tracking(2.64)
-                .foregroundStyle(rgb(topC)), 378, 710, anchor: .topTrailing)
+        let word = Text(mood).font(.system(size: 64, weight: .bold, design: .monospaced))
+            .foregroundStyle(rgb(topC))
+        var wl = g
+        let fit = wl.fitScale(word, maxWidth: 250)
+        wl.translateBy(x: 24, y: 700); wl.scaleBy(x: fit, y: fit); wl.translateBy(x: -24, y: -700)
+        wl.text(word, 24, 700, anchor: .leading,
+                glow: rgb(topC, 0.7), glowRadius: (10 + 20 * inten + 14 * pulse * (0.4 + 0.6 * inten)) / 2)
+        g.text(Text("LEVEL").font(.system(size: 13, weight: .semibold)).tracking(2.6)
+                .foregroundStyle(ink.opacity(0.78)), 378, 682, anchor: .topTrailing)
+        g.text(Text(f.pips).font(.system(size: 15)).tracking(3)
+                .foregroundStyle(rgb(topC)), 378, 704, anchor: .topTrailing)
     }
 }

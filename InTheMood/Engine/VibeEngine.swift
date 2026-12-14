@@ -2,7 +2,7 @@ import Foundation
 
 struct ScoredTrack: Identifiable, Hashable {
     let track: LibraryTrack
-    /// Normalized tempo in 0...1 over AppConfig.tempoRange (0 = slowest).
+    /// Intensity in 0...1 (0 = chillest) that the slider is matched against.
     let vibe: Double
     /// Raw BPM, when known.
     let tempo: Double?
@@ -23,10 +23,23 @@ enum VibeEngine {
         return min(max((bpm - r.lowerBound) / (r.upperBound - r.lowerBound), 0), 1)
     }
 
-    /// Tempo-only score in 0...1.
+    /// Blend weights for `.intensityBlend`. Missing traits are left out and
+    /// the rest re-weighted, so older cached tracks use tempo + energy.
+    static let blendWeights = (tempo: 0.45, energy: 0.35, loudness: 0.10, danceability: 0.10)
+
+    /// Score in 0...1 for a track, per `AppConfig.matchMode`.
     static func vibe(for features: AudioFeatures) -> Double {
-        sliderValue(forBPM: features.tempo)
+        let tempo = sliderValue(forBPM: features.tempo)
+        guard AppConfig.matchMode == .intensityBlend else { return tempo }
+        let w = blendWeights
+        var parts: [(Double, Double)] = [(tempo, w.tempo), (clamp(features.energy), w.energy)]
+        if let db = features.loudness { parts.append((clamp((db + 30) / 30), w.loudness)) }
+        if let d = features.danceability { parts.append((clamp(d), w.danceability)) }
+        let total = parts.reduce(0) { $0 + $1.1 }
+        return parts.reduce(0) { $0 + $1.0 * $1.1 } / total
     }
+
+    private static func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
 
     /// Tracks without features are excluded — unless that leaves too small a
     /// pool, in which case they're included at a neutral 0.5.

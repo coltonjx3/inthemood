@@ -22,8 +22,16 @@ enum AppConfig {
     static let apiBaseURL = URL(string: "https://api.spotify.com/v1")!
     static let reccoBeatsBaseURL = URL(string: "https://api.reccobeats.com/v1")!
 
-    /// Tempo slider: bottom of the slider = lower bound, top = upper bound.
-    /// Tracks are matched on tempo alone (energy is still fetched and cached).
+    /// How the slider (0 = chill, 1 = intense) is matched to songs.
+    enum MatchMode {
+        /// Tempo, energy, loudness and danceability blended (see VibeEngine).
+        case intensityBlend
+        /// Tempo alone, mapped over `tempoRange`.
+        case tempoOnly
+    }
+    static let matchMode: MatchMode = .intensityBlend
+
+    /// Tempo range: slowest maps to the bottom of the slider, fastest to the top.
     static let tempoRange: ClosedRange<Double> = 60...180
 
     /// Max tracks loaded per source, to keep memory and fetch time sane.

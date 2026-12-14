@@ -111,28 +111,26 @@ struct ClassicPlayerView: View {
     }
 
     private func tempoReadout(theme: VibeTheme) -> some View {
-        let currentBPM = mood.tempo(forTrackID: nowPlaying?.id)
-        let shown = isDragging ? mood.targetBPM : (currentBPM ?? mood.targetBPM)
+        let level = max(1, min(5, Int((theme.value * 5).rounded(.up))))
+        let pips = String(repeating: "●", count: level) + String(repeating: "○", count: 5 - level)
 
         return VStack(alignment: .leading, spacing: 0) {
-            Text(theme.descriptor.uppercased())
+            Text("INTENSITY  \(pips)")
                 .font(.system(.caption, design: theme.fontDesign, weight: .bold))
-                .tracking(2 + 2 * theme.value)
+                .tracking(2)
                 .foregroundStyle(theme.accent)
+
+            // The mood word is the headline (no BPM number).
+            Text(theme.descriptor)
+                .font(.system(size: isDragging ? 64 : 52, weight: theme.titleWeight, design: theme.fontDesign))
                 .contentTransition(.interpolate)
                 .animation(.snappy, value: theme.descriptor)
-
-            Text("\(shown)")
-                .font(.system(size: isDragging ? 104 : 84, weight: theme.titleWeight, design: theme.fontDesign))
-                .monospacedDigit()
-                .contentTransition(.numericText(value: Double(shown)))
-                .animation(.snappy(duration: 0.2), value: shown)
                 .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isDragging)
-                .minimumScaleFactor(0.5)
+                .minimumScaleFactor(0.4)
                 .lineLimit(1)
                 .shadow(color: theme.accent.opacity(0.6 * theme.intensity), radius: 12)
 
-            Text(isDragging ? "TARGET BPM" : (currentBPM != nil ? "BPM NOW PLAYING" : "BPM"))
+            Text(isDragging ? "LET GO TO PLAY" : "NOW")
                 .font(.system(.caption2, design: theme.fontDesign, weight: .semibold))
                 .tracking(1.5)
                 .foregroundStyle(.white.opacity(0.6))

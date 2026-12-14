@@ -93,10 +93,10 @@ extension DesignStyles {
             let ry = max(150, min(486, s.ay - (1 - s.t0) * 250))
             r.translateBy(x: rx, y: ry)
             r.fill(Path(roundedRect: CGRect(x: s.side == 1 ? 60 : 8, y: 0, width: 2, height: 250), cornerRadius: 1), ink.opacity(0.55))
-            for (i, n) in [180, 150, 120, 90, 60].enumerated() {
+            for (i, n) in ["INTENSE", "", "", "", "CHILL"].enumerated() {
                 let y = Double(i) * 62.5
                 r.fill(Path(CGRect(x: s.side == 1 ? 52 : 8, y: y - 1, width: 10, height: 2)), ink.opacity(0.8))
-                r.draw(Text("\(n)").font(.system(size: 12, weight: .semibold)).foregroundStyle(ink.opacity(0.85)),
+                r.draw(Text(n).font(.system(size: 12, weight: .semibold)).foregroundStyle(ink.opacity(0.85)),
                        at: CGPoint(x: s.side == 1 ? 44 : 26, y: y), anchor: s.side == 1 ? .trailing : .leading)
             }
             var dot = Path(); dot.circle(s.side == 1 ? 61 : 9, (1 - v) * 250, 7)
@@ -136,10 +136,13 @@ extension DesignStyles {
         var o = c
         o.translateBy(x: cx, y: cy); o.scaleBy(x: sc, y: sc)
         let dark = hex(0x0B0A18)
-        o.draw(Text(f.bpmText).font(.system(size: 56, weight: .heavy)).monospacedDigit().tracking(-1.7).foregroundStyle(dark),
-               at: CGPoint(x: 0, y: -8), anchor: .center)
-        o.draw(Text("BPM").font(.system(size: 11, weight: .semibold)).tracking(2.2).foregroundStyle(dark),
-               at: CGPoint(x: 0, y: 28), anchor: .center)
+        let orbWord = Text(mood.uppercased()).font(.system(size: 30, weight: .heavy)).tracking(-0.5).foregroundStyle(dark)
+        var ow = o
+        let ofit = ow.fitScale(orbWord, maxWidth: 140)
+        ow.scaleBy(x: ofit, y: ofit)
+        ow.draw(orbWord, at: CGPoint(x: 0, y: -6), anchor: .center)
+        o.draw(Text(f.pips).font(.system(size: 10)).tracking(2).foregroundStyle(dark),
+               at: CGPoint(x: 0, y: 24), anchor: .center)
 
         // Resting labels, and the readout while holding
         c.text(Text(mood.uppercased()).font(.system(size: 22, weight: .heavy)).tracking(6.6).foregroundStyle(accent),
@@ -147,9 +150,9 @@ extension DesignStyles {
         c.text(Text("Press and hold anywhere, then slide up or down").font(.system(size: 13)).foregroundStyle(ink.opacity(0.8)),
                201, 668, anchor: .top, opacity: 1 - s.grip)
         sourceLabel(c, f, ink: ink)
-        c.text(Text(f.bpmText).font(.system(size: 44, weight: .heavy)).monospacedDigit().tracking(-1.3).foregroundStyle(accent),
-               378, 56, anchor: .topTrailing, opacity: s.grip)
-        c.text(Text(mood.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(ink),
+        c.text(Text(mood.uppercased()).font(.system(size: 34, weight: .heavy)).tracking(-0.5).foregroundStyle(accent),
+               378, 62, anchor: .topTrailing, opacity: s.grip)
+        c.text(Text("INTENSITY  \(f.pips)").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(ink),
                378, 108, anchor: .topTrailing, opacity: s.grip)
         track(c, f, ink: ink)
 

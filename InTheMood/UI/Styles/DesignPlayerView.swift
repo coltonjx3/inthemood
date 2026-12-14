@@ -94,10 +94,7 @@ struct DesignPlayerView: View {
             state.step(date: date, v: v, bpm: mood.beatBPM(isDragging: isDragging),
                        songBeat: mood.beatPosition(at: date), playing: playing, style: style, travel: travel)
         }
-        let shownBPM = isDragging || state.demoFinger
-            ? mood.targetBPM
-            : (mood.tempo(forTrackID: mood.nowPlaying?.id) ?? mood.targetBPM)
-        return DesignFrame(s: state, v: v, live: !reduceMotion, bpmText: "\(shownBPM)",
+        return DesignFrame(s: state, v: v, live: !reduceMotion,
                            source: services.source?.title ?? "In the Mood",
                            title: Self.short(mood.nowPlaying?.name ?? "Press and hold to start"),
                            artist: mood.nowPlaying?.artist ?? (mood.isPreparing ? "Reading your library…" : "Your whole library"),
@@ -135,7 +132,7 @@ struct DesignPlayerView: View {
                             state.fx = g.location.x / sx; state.fy = g.location.y / sy
                             state.pfx = state.fx; state.pfy = state.fy
                             state.fvx = 0; state.fvy = 0
-                            lastTick = mood.targetBPM / 10
+                            lastTick = Int(mood.sliderValue * 12)
                             Haptics.grab()
                         }
                         let t: Double = meter
@@ -145,7 +142,7 @@ struct DesignPlayerView: View {
                         state.fx = g.location.x / sx
                         state.fy = g.location.y / sy
                         if reduceMotion { state.peak = mood.sliderValue }
-                        let tick = mood.targetBPM / 10
+                        let tick = Int(mood.sliderValue * 12)
                         if tick != lastTick {
                             lastTick = tick
                             Haptics.tick(value: mood.sliderValue)
@@ -158,8 +155,8 @@ struct DesignPlayerView: View {
                     }
             )
             .accessibilityElement()
-            .accessibilityLabel("Tempo")
-            .accessibilityValue("\(mood.targetBPM) beats per minute")
+            .accessibilityLabel("Intensity")
+            .accessibilityValue("\(Int((mood.sliderValue * 100).rounded())) percent intensity")
             .accessibilityHint("Press and hold, then slide up or down")
             .accessibilityAdjustableAction { direction in
                 let step = 5.0 / 120

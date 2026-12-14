@@ -55,12 +55,12 @@ struct TempoSliderView: View {
                     .onChanged { g in
                         if !isDragging {
                             isDragging = true
-                            lastTick = Int(bpm / 10)
+                            lastTick = Int(value * 12)
                             Haptics.grab()
                         }
                         let y = g.location.y - thumbSize / 2
                         value = min(max(1 - y / max(usable, 1), 0), 1)
-                        let tick = Int(bpm / 10)
+                        let tick = Int(value * 12)
                         if tick != lastTick {
                             lastTick = tick
                             Haptics.tick(value: value)
@@ -76,10 +76,10 @@ struct TempoSliderView: View {
             Haptics.drop(value: value)
         }
         .accessibilityElement()
-        .accessibilityLabel("Tempo")
-        .accessibilityValue("\(Int(bpm.rounded())) beats per minute")
+        .accessibilityLabel("Intensity")
+        .accessibilityValue("\(Int((value * 100).rounded())) percent intensity, \(VibeTheme(value).descriptor)")
         .accessibilityAdjustableAction { direction in
-            let step = 5 / (AppConfig.tempoRange.upperBound - AppConfig.tempoRange.lowerBound)
+            let step = 0.05
             value = min(max(value + (direction == .increment ? step : -step), 0), 1)
             onCommit()
         }

@@ -95,6 +95,12 @@ extension GraphicsContext {
                                         center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r))
     }
 
+    /// Scale (≤ 1) that makes the text fit `maxWidth`.
+    func fitScale(_ t: Text, maxWidth: Double) -> Double {
+        let w = resolve(t).measure(in: CGSize(width: 10_000, height: 10_000)).width
+        return w > maxWidth ? maxWidth / w : 1
+    }
+
     /// Draw text with its top-left (or other anchor) at a point, optionally glowing.
     func text(_ t: Text, _ x: Double, _ y: Double, anchor: UnitPoint = .topLeading,
               glow: Color? = nil, glowRadius: Double = 0, opacity: Double = 1) {
@@ -332,12 +338,16 @@ struct DesignFrame {
     let s: DesignState
     let v: Double
     let live: Bool
-    let bpmText: String
     let source: String
     let title: String
     let artist: String
 
     var inten: Double { max(0, (v - 0.45) / 0.55) }
+    /// A plain chill → intense level for the slider, e.g. "●●●○○".
+    var pips: String {
+        let n = max(1, min(5, Int((v * 5).rounded(.up))))
+        return String(repeating: "●", count: n) + String(repeating: "○", count: 5 - n)
+    }
     var top: Double { live ? max(0, (v - 0.85) / 0.15) : 0 }
     /// Beat hit: jumps to 1 on each beat and decays fast; every 4th beat
     /// hits hardest (the downbeat is estimated when the song has no beat grid).

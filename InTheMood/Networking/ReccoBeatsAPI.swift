@@ -14,13 +14,16 @@ enum ReccoBeatsAPI {
             let href: String?
             let tempo: Double?
             let energy: Double?
+            let danceability: Double?
+            let loudness: Double?
 
             var spotifyID: String? {
                 href.flatMap(URL.init(string:))?.lastPathComponent
             }
             var features: AudioFeatures? {
                 guard let tempo, let energy else { return nil }
-                return AudioFeatures(tempo: tempo, energy: energy)
+                return AudioFeatures(tempo: tempo, energy: energy,
+                                     danceability: danceability, loudness: loudness)
             }
         }
     }
