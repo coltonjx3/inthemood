@@ -98,7 +98,7 @@ struct ClassicPlayerView: View {
 
     private func trackInfo(theme: VibeTheme) -> some View {
         VStack(spacing: 4) {
-            Text(nowPlaying?.name ?? "Drag to set the tempo")
+            Text(nowPlaying?.name ?? "Drag to set the mood")
                 .font(.system(.title2, design: theme.fontDesign, weight: theme.titleWeight))
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
