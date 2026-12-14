@@ -209,7 +209,12 @@ final class DesignState {
             trail.append(TrailPoint(x: fx, y: fy, t: time, vy: fvy, vx: fvx))
             if trail.count > 60 { trail.removeFirst() }
         }
-        tick(dt: dt, v: v, style: style, bpm: bpm)
+        if style == .adaptive {
+            stepAdaptive(dt: dt)
+            for scene in AdaptiveMap.scenes { tick(dt: dt, v: v, style: scene.style, bpm: bpm) }
+        } else {
+            tick(dt: dt, v: v, style: style, bpm: bpm)
+        }
     }
 
     /// Beat count shaped so each beat lands as a quick surge that settles.
@@ -218,8 +223,50 @@ final class DesignState {
         return floor(b) + 1 - pow(1 - f, 3)
     }
 
+    // MARK: Adaptive
+
+    /// Where the music sits on the vibe map (intensity rank, character rank),
+    /// set each frame by the view; `mapPoint` eases toward it.
+    var mapTarget = (0.5, 0.5), mapPoint = (0.5, 0.5)
+    var mapFast = false
+    /// The two scenes on screen and how much of the second shows (0...1).
+    var sceneA = PlayerStyle.water, sceneB = PlayerStyle.fireflies
+    var sceneMix = 0.0
+    private var mapStarted = false
+
+    private func stepAdaptive(dt: Double) {
+        if !mapStarted { mapPoint = mapTarget; mapStarted = true }
+        // Dragging previews quickly; a new song settles over a bar or two.
+        let k = min(1, dt * (mapFast ? 5 : 1.1))
+        mapPoint.0 += (mapTarget.0 - mapPoint.0) * k
+        mapPoint.1 += (mapTarget.1 - mapPoint.1) * k
+        let (near, second, share) = AdaptiveMap.nearest(mapPoint, current: sceneA, sceneB)
+        settleScenes(near: near, second: second, share: share, dt: dt)
+    }
+
+    /// Keep the pair stable; blend continuously; only swap a scene in once
+    /// it's fully out of view, so nothing ever pops.
+    private func settleScenes(near: PlayerStyle, second: PlayerStyle, share: Double, dt: Double) {
+        // Desired opacity of B over A.
+        let wanted: Double
+        if near == sceneA { wanted = second == sceneB ? share : 0 }
+        else if near == sceneB { wanted = second == sceneA ? 1 - share : 1 }
+        else { wanted = 0 }   // a new scene is coming: first fade B out, then reuse it
+        sceneMix += (wanted - sceneMix) * min(1, dt * 4)
+        if sceneMix < 0.01 && near != sceneA && near != sceneB { sceneB = near }
+        else if sceneMix < 0.01 && second != sceneB && near == sceneA && share > 0.02 { sceneB = second }
+        else if sceneMix > 0.99 && near == sceneB {
+            // B has fully taken over: make it A so a further move can bring in another.
+            sceneA = sceneB; sceneMix = 0
+            sceneB = second
+        }
+    }
+
     /// Reduce Motion: no clock, just reflect the finger.
     func still() {
+        mapPoint = mapTarget
+        sceneA = AdaptiveMap.nearest(mapPoint, current: sceneA, sceneB).0
+        sceneMix = 0
         grip = dragging ? 1 : 0
         press = grip
         ox = dragging ? fx : 201; oy = dragging ? fy : 400
@@ -358,6 +405,8 @@ struct DesignFrame {
     }
     var dropK: Double { live ? min(1, (s.time - s.drop) / 0.6) : 1 }
     let playing: Bool
+    /// false when a scene is drawn inside Adaptive (which draws its own labels).
+    var chrome = true
     /// 06 only: pre-rendered type (made on the main thread).
     var bigType: BigTypeAssets? = nil
 }

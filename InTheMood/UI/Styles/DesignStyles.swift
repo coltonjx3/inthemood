@@ -15,6 +15,7 @@ enum DesignStyles {
         case .elastic: elastic(&g, f)
         case .tunnel: tunnel(&g, f)
         case .fireflies: fireflies(&g, f)
+        case .adaptive: adaptive(&g, f)
         case .current: break
         }
     }
@@ -36,17 +37,20 @@ enum DesignStyles {
     }
 
     static func sourceLabel(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
+        guard f.chrome else { return }
         g.text(Text(f.source.uppercased()).font(.system(size: 12, weight: .semibold)).tracking(1.44)
                 .foregroundStyle(ink.opacity(0.8)), 24, 82, anchor: .leading)
     }
 
     static func hint(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
+        guard f.chrome else { return }
         g.text(Text("Press and hold, then slide up or down").font(.system(size: 13))
                 .foregroundStyle(ink.opacity(0.8)), 201, 712, anchor: .top, opacity: 1 - f.s.grip)
     }
 
     static func track(_ g: GraphicsContext, _ f: DesignFrame, titleFont: Font = .system(size: 24, weight: .heavy),
                       ink: Color = .white, shadow: Bool = false) {
+        guard f.chrome else { return }
         let t = Text(f.title).font(titleFont).foregroundStyle(ink)
             + Text("\n") + Text(f.artist).font(.system(size: 14)).foregroundStyle(ink.opacity(0.8))
         g.text(t, in: CGRect(x: 24, y: 762, width: 220, height: 100),
@@ -55,7 +59,7 @@ enum DesignStyles {
 
     static func fingerRing(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
         let s = f.s
-        guard s.press > 0.01 else { return }
+        guard f.chrome, s.press > 0.01 else { return }
         var p = Path(); p.circle(s.fx, s.fy, 27 * (1 - 0.15 * s.grip))
         var l = g; l.opacity = 0.6 * s.press
         l.stroke(p, ink, 2)
@@ -65,6 +69,7 @@ enum DesignStyles {
     static func number(_ g: GraphicsContext, _ f: DesignFrame, font: Font, size: Double, color: Color,
                        centered: Bool, y: Double, mood: String, glow: Color? = nil, glowRadius: Double = 0,
                        scale: Double = 1, dy: Double = 0, tracking: Double = 0, subInk: Color = .white) {
+        guard f.chrome else { return }
         var l = g
         let x = centered ? 201.0 : 24.0
         let blockH = size * 0.95 + 22

@@ -89,6 +89,17 @@ struct DesignPlayerView: View {
     private func makeFrame(date: Date) -> DesignFrame {
         let v = mood.sliderValue
         let playing = mood.isPlaying || (mood.nowPlaying == nil)
+        if style == .adaptive {
+            // Holding: preview along the intensity axis, keeping the song's
+            // character. Otherwise: the playing song's own place on the map.
+            let song = mood.vibePoint(forTrackID: mood.nowPlaying?.id)
+            let holding = isDragging || state.demoFinger
+            let character = song?.character ?? 0.5
+            state.mapTarget = holding || song == nil
+                ? (mood.intensityRank(v), character)
+                : (song!.intensity, character)
+            state.mapFast = holding
+        }
         if reduceMotion {
             state.still()
         } else {

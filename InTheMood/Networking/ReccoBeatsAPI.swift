@@ -16,6 +16,9 @@ enum ReccoBeatsAPI {
             let energy: Double?
             let danceability: Double?
             let loudness: Double?
+            let acousticness: Double?
+            let valence: Double?
+            let instrumentalness: Double?
 
             var spotifyID: String? {
                 href.flatMap(URL.init(string:))?.lastPathComponent
@@ -23,7 +26,9 @@ enum ReccoBeatsAPI {
             var features: AudioFeatures? {
                 guard let tempo, let energy else { return nil }
                 return AudioFeatures(tempo: tempo, energy: energy,
-                                     danceability: danceability, loudness: loudness)
+                                     danceability: danceability, loudness: loudness,
+                                     acousticness: acousticness, valence: valence,
+                                     instrumentalness: instrumentalness)
             }
         }
     }

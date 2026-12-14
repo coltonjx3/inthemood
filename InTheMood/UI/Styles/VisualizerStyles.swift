@@ -136,24 +136,26 @@ extension DesignStyles {
         var o = c
         o.translateBy(x: cx, y: cy); o.scaleBy(x: sc, y: sc)
         let dark = hex(0x0B0A18)
-        let orbWord = Text(mood.uppercased()).font(.system(size: 30, weight: .heavy)).tracking(-0.5).foregroundStyle(dark)
-        var ow = o
-        let ofit = ow.fitScale(orbWord, maxWidth: 140)
-        ow.scaleBy(x: ofit, y: ofit)
-        ow.draw(orbWord, at: CGPoint(x: 0, y: -6), anchor: .center)
-        o.draw(Text(f.pips).font(.system(size: 10)).tracking(2).foregroundStyle(dark),
-               at: CGPoint(x: 0, y: 24), anchor: .center)
+        if f.chrome {
+            let orbWord = Text(mood.uppercased()).font(.system(size: 30, weight: .heavy)).tracking(-0.5).foregroundStyle(dark)
+            var ow = o
+            let ofit = ow.fitScale(orbWord, maxWidth: 140)
+            ow.scaleBy(x: ofit, y: ofit)
+            ow.draw(orbWord, at: CGPoint(x: 0, y: -6), anchor: .center)
+            o.draw(Text(f.pips).font(.system(size: 10)).tracking(2).foregroundStyle(dark),
+                   at: CGPoint(x: 0, y: 24), anchor: .center)
 
-        // Resting labels, and the readout while holding
-        c.text(Text(mood.uppercased()).font(.system(size: 22, weight: .heavy)).tracking(6.6).foregroundStyle(accent),
-               201, 632, anchor: .top, opacity: 1 - s.grip)
-        c.text(Text("Press and hold anywhere, then slide up or down").font(.system(size: 13)).foregroundStyle(ink.opacity(0.8)),
-               201, 668, anchor: .top, opacity: 1 - s.grip)
-        sourceLabel(c, f, ink: ink)
-        c.text(Text(mood.uppercased()).font(.system(size: 34, weight: .heavy)).tracking(-0.5).foregroundStyle(accent),
-               378, 62, anchor: .topTrailing, opacity: s.grip)
-        c.text(Text("INTENSITY  \(f.pips)").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(ink),
-               378, 108, anchor: .topTrailing, opacity: s.grip)
+            // Resting labels, and the readout while holding
+            c.text(Text(mood.uppercased()).font(.system(size: 22, weight: .heavy)).tracking(6.6).foregroundStyle(accent),
+                   201, 632, anchor: .top, opacity: 1 - s.grip)
+            c.text(Text("Press and hold anywhere, then slide up or down").font(.system(size: 13)).foregroundStyle(ink.opacity(0.8)),
+                   201, 668, anchor: .top, opacity: 1 - s.grip)
+            sourceLabel(c, f, ink: ink)
+            c.text(Text(mood.uppercased()).font(.system(size: 34, weight: .heavy)).tracking(-0.5).foregroundStyle(accent),
+                   378, 62, anchor: .topTrailing, opacity: s.grip)
+            c.text(Text("INTENSITY  \(f.pips)").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(ink),
+                   378, 108, anchor: .topTrailing, opacity: s.grip)
+        }
         track(c, f, ink: ink)
 
         flash(g, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.14 * (1 - dropK)))

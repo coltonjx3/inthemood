@@ -4,6 +4,7 @@ import SwiftUI
 /// the boards in the "In the Mood slider directions" prototype.
 enum PlayerStyle: String, CaseIterable, Identifiable {
     case current
+    case adaptive
     case bigType
     case levelMeter
     case visualizer
@@ -22,6 +23,7 @@ enum PlayerStyle: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .current: "Current"
+        case .adaptive: "Adaptive"
         case .bigType: "06 Big Type"
         case .levelMeter: "07 Level Meter"
         case .visualizer: "21 Visualizer"

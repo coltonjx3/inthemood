@@ -6,6 +6,11 @@ struct ScoredTrack: Identifiable, Hashable {
     let vibe: Double
     /// Raw BPM, when known.
     let tempo: Double?
+    /// The track's audio features, when known.
+    var features: AudioFeatures? = nil
+
+    /// Warm/organic (1) vs electric/dark (0); nil when the traits are unknown.
+    var character: Double? { features.flatMap(VibeEngine.character(for:)) }
 
     var id: String { track.id }
 }
@@ -41,12 +46,26 @@ enum VibeEngine {
 
     private static func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
 
+    /// Character in 0...1: 1 = warm, organic, acoustic (Fireflies, Harp),
+    /// 0 = electric, dark, driving (Dot Grid, Tunnel). Built from acousticness,
+    /// valence and instrumentalness, tempered by energy. nil if those traits
+    /// aren't known for the track.
+    static func character(for f: AudioFeatures) -> Double? {
+        let known = f.valence.flatMap { $0 >= 0 ? $0 : nil }   // -1 = looked up, none
+        guard f.acousticness != nil || known != nil else { return nil }
+        let acoustic = f.acousticness ?? 0.3
+        let valence = known ?? 0.5
+        let instrumental = f.instrumentalness ?? 0
+        let calm = 1 - clamp(f.energy)
+        return clamp(0.4 * acoustic + 0.25 * valence + 0.1 * instrumental + 0.35 * calm - 0.05)
+    }
+
     /// Tracks without features are excluded — unless that leaves too small a
     /// pool, in which case they're included at a neutral 0.5.
     static func buildPool(tracks: [LibraryTrack], features: [String: AudioFeatures]) -> [ScoredTrack] {
         let analyzed = tracks.compactMap { track in
             features[track.featureKey].map {
-                ScoredTrack(track: track, vibe: vibe(for: $0), tempo: $0.tempo)
+                ScoredTrack(track: track, vibe: vibe(for: $0), tempo: $0.tempo, features: $0)
             }
         }
         if analyzed.count >= 10 || analyzed.count == tracks.count {
@@ -54,7 +73,7 @@ enum VibeEngine {
         }
         return tracks.map { track in
             let f = features[track.featureKey]
-            return ScoredTrack(track: track, vibe: f.map(vibe(for:)) ?? 0.5, tempo: f?.tempo)
+            return ScoredTrack(track: track, vibe: f.map(vibe(for:)) ?? 0.5, tempo: f?.tempo, features: f)
         }
     }
 

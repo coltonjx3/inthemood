@@ -8,9 +8,18 @@ final class MoodSession {
     var sliderValue: Double = 0.5
 
     private(set) var pool: [ScoredTrack] = [] {
-        didSet { tempoByID = Dictionary(pool.compactMap { t in t.tempo.map { (t.id, $0) } },
-                                        uniquingKeysWith: { a, _ in a }) }
+        didSet {
+            tempoByID = Dictionary(pool.compactMap { t in t.tempo.map { (t.id, $0) } },
+                                   uniquingKeysWith: { a, _ in a })
+            trackByID = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            sortedVibes = pool.map(\.vibe).sorted()
+            sortedCharacters = pool.compactMap(\.character).sorted()
+        }
     }
+    @ObservationIgnored private var trackByID: [String: ScoredTrack] = [:]
+    @ObservationIgnored private var sortedVibes: [Double] = []
+    @ObservationIgnored private var sortedCharacters: [Double] = []
+    @ObservationIgnored private var backfillTask: Task<Void, Never>?
     private(set) var analyzedCount = 0
     private(set) var totalCount = 0
     private(set) var isPreparing = false
@@ -63,6 +72,81 @@ final class MoodSession {
         #endif
         await services.togglePlayPause()
     }
+
+    // MARK: - Vibe (for the Adaptive style)
+
+    /// Where a slider value sits within your library, 0...1 (percentile of
+    /// track intensities), so the scene map spreads over your own music.
+    func intensityRank(_ v: Double) -> Double { Self.rank(v, in: sortedVibes) ?? v }
+
+    /// The playing song's place on the vibe map: intensity rank and
+    /// character rank (nil when its traits aren't known yet).
+    func vibePoint(forTrackID id: String?) -> (intensity: Double, character: Double?)? {
+        guard let id, let t = trackByID[id] else { return nil }
+        return (intensityRank(t.vibe), t.character.flatMap { Self.rank($0, in: sortedCharacters) })
+    }
+
+    private static func rank(_ x: Double, in sorted: [Double]) -> Double? {
+        guard sorted.count >= 5 else { return nil }
+        var lo = 0, hi = sorted.count
+        while lo < hi { let m = (lo + hi) / 2; if sorted[m] < x { lo = m + 1 } else { hi = m } }
+        return Double(lo) / Double(sorted.count)
+    }
+
+    /// Fetch the character traits (acousticness, valence, instrumentalness)
+    /// for tracks cached before they were kept — the playing one first.
+    func backfillCharacter() {
+        guard backfillTask == nil else { return }
+        backfillTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let playing = self.nowPlaying?.id
+                let need = self.pool.filter { $0.track.service == .spotify && ($0.features?.lacksCharacter ?? false) }
+                guard !need.isEmpty else { break }
+                let batch = (need.filter { $0.id == playing } + need.filter { $0.id != playing }).prefix(ReccoBeatsAPI.batchSize)
+                guard let fetched = try? await ReccoBeatsAPI.featuresBySpotifyID(batch.map(\.id)) else { break }
+                var entries: [String: AudioFeatures?] = [:]
+                var updated = self.pool
+                let index = Dictionary(updated.indices.map { (updated[$0].id, $0) }, uniquingKeysWith: { a, _ in a })
+                for t in batch {
+                    // Keep what we had if the service has nothing new; mark it so we stop asking.
+                    var f = fetched[t.id] ?? t.features!
+                    if f.lacksCharacter { f.valence = -1 }
+                    entries[t.track.featureKey] = f
+                    if let i = index[t.id] {
+                        updated[i] = ScoredTrack(track: t.track, vibe: VibeEngine.vibe(for: f), tempo: f.tempo, features: f)
+                    }
+                }
+                await FeatureCache.shared.store(entries)
+                self.pool = updated
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            self?.backfillTask = nil
+            #if DEBUG
+            self?.logVibeReport()
+            #endif
+        }
+    }
+
+    #if DEBUG
+    /// `-vibeReport`: log where a spread of library songs land on the Adaptive map.
+    private func logVibeReport() {
+        guard ProcessInfo.processInfo.arguments.contains("-vibeReport") else { return }
+        let known = pool.filter { $0.character != nil }.sorted { $0.vibe < $1.vibe }
+        guard !known.isEmpty else { NSLog("VIBE no character data"); return }
+        var picks = stride(from: 0, to: known.count, by: max(1, known.count / 14)).map { known[$0] }
+        picks += pool.filter { $0.track.name.localizedCaseInsensitiveContains("good days") }
+        for t in picks {
+            guard let p = vibePoint(forTrackID: t.id) else { continue }
+            let scene = AdaptiveMap.nearest((p.intensity, p.character ?? 0.5), current: .water, .water).0
+            let f = t.features
+            NSLog("%@", String(format: "VIBE %@ — %@ | int %.2f char %.2f | energy %.2f valence %.2f acoustic %.2f tempo %.0f → %@",
+                               t.track.name, t.track.artist, p.intensity, p.character ?? -1,
+                               f?.energy ?? -1, f?.valence ?? -1, f?.acousticness ?? -1, f?.tempo ?? 0,
+                               AdaptiveMap.name(scene)))
+        }
+        NSLog("VIBE %d of %d tracks have character data", known.count, pool.count)
+    }
+    #endif
 
     /// How far into the playing song we are, in beats (fractional). Uses the
     /// song's real beat grid when the service has one, else its tempo and
@@ -121,6 +205,8 @@ final class MoodSession {
             analyzedCount = features.count
             pool = VibeEngine.buildPool(tracks: tracks, features: features)
             recentlyPlayed = []
+            backfillTask?.cancel(); backfillTask = nil
+            backfillCharacter()
         } catch {
             prepareError = "Couldn't analyze tracks: \(error.localizedDescription)"
             pool = tracks.map { ScoredTrack(track: $0, vibe: 0.5, tempo: nil) }
@@ -165,10 +251,16 @@ final class MoodSession {
                      ("City Lights", "The Overpass", 118.0), ("Neon Errand", "Kiko Ray", 132.0),
                      ("Second Wind", "Static Bloom", 146.0), ("Redline", "Volt Arcade", 160.0),
                      ("Overclock", "BPMX", 176.0)]
+        // Made-up character (acousticness, valence, energy) so Adaptive shows variety.
+        let traits: [(Double, Double, Double)] = [(0.8, 0.5, 0.2), (0.9, 0.6, 0.3), (0.2, 0.3, 0.35),
+                                                  (0.6, 0.8, 0.5), (0.1, 0.4, 0.6), (0.2, 0.7, 0.65),
+                                                  (0.05, 0.3, 0.8), (0.3, 0.8, 0.85), (0.02, 0.2, 0.95)]
         pool = names.enumerated().map { i, n in
             let track = LibraryTrack(service: .spotify, id: "demo\(i)", uri: nil, isrc: nil,
                                      durationMs: nil, name: n.0, artist: n.1, artworkURL: nil)
-            return ScoredTrack(track: track, vibe: VibeEngine.sliderValue(forBPM: n.2), tempo: n.2)
+            let t = traits[i]
+            let f = AudioFeatures(tempo: n.2, energy: t.2, acousticness: t.0, valence: t.1)
+            return ScoredTrack(track: track, vibe: VibeEngine.sliderValue(forBPM: n.2), tempo: n.2, features: f)
         }
         totalCount = pool.count
         analyzedCount = pool.count
