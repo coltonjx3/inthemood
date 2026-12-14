@@ -24,6 +24,19 @@ enum AdaptiveMap {
         Scene(style: .tunnel, intensity: 0.92, character: 0.15, name: "Tunnel"),
     ]
 
+    /// One palette for whatever is on screen: cool → hot with intensity,
+    /// nudged warm or cool by character. Background stays dark throughout.
+    static func palette(_ p: (Double, Double)) -> (bg: RGB, ac: RGB) {
+        let i = min(max(p.0, 0), 1), c = min(max(p.1, 0), 1)
+        func mix(_ a: RGB, _ b: RGB, _ t: Double) -> RGB {
+            (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
+        }
+        // Corners: (chill, cool) (chill, warm) (intense, cool) (intense, warm)
+        let bg = mix(mix((5, 24, 44), (26, 20, 10), c), mix((26, 6, 40), (44, 10, 6), c), i)
+        let ac = mix(mix((110, 214, 236), (240, 220, 140), c), mix((190, 100, 255), (255, 100, 60), c), i)
+        return (bg, ac)
+    }
+
     static func name(_ style: PlayerStyle) -> String {
         scenes.first { $0.style == style }?.name ?? style.title
     }
@@ -58,6 +71,7 @@ extension DesignStyles {
         let s = f.s
         var scene = f
         scene.chrome = false
+        scene.palette = AdaptiveMap.palette(s.mapPoint)
         draw(s.sceneA, in: &g, scene)
         if s.sceneMix > 0.01 {
             g.drawLayer { l in

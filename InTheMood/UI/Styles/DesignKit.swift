@@ -210,7 +210,7 @@ final class DesignState {
             if trail.count > 60 { trail.removeFirst() }
         }
         if style == .adaptive {
-            stepAdaptive(dt: dt)
+            stepAdaptive(dt: dt, bpm: bpm)
             for scene in AdaptiveMap.scenes { tick(dt: dt, v: v, style: scene.style, bpm: bpm) }
         } else {
             tick(dt: dt, v: v, style: style, bpm: bpm)
@@ -234,32 +234,51 @@ final class DesignState {
     var sceneMix = 0.0
     private var mapStarted = false
 
-    private func stepAdaptive(dt: Double) {
-        if !mapStarted { mapPoint = mapTarget; mapStarted = true }
-        // Dragging previews quickly; a new song settles over a bar or two.
-        let k = min(1, dt * (mapFast ? 5 : 1.1))
-        mapPoint.0 += (mapTarget.0 - mapPoint.0) * k
-        mapPoint.1 += (mapTarget.1 - mapPoint.1) * k
+    /// A song-change target waiting for the next beat to start its settle.
+    private var pendingTarget: (Double, Double)?
+    private var settleTarget = (0.5, 0.5)
+    private var lastWholeBeat = 0
+
+    private func stepAdaptive(dt: Double, bpm: Double) {
+        if !mapStarted { mapPoint = mapTarget; settleTarget = mapTarget; mapStarted = true }
+        let whole = Int(floor(beat))
+        let onBeat = whole != lastWholeBeat
+        lastWholeBeat = whole
+        if mapFast {
+            settleTarget = mapTarget; pendingTarget = nil
+        } else if abs(mapTarget.0 - settleTarget.0) + abs(mapTarget.1 - settleTarget.1) > 0.01 {
+            // A new song: start moving on the next beat.
+            pendingTarget = mapTarget
+        }
+        if let p = pendingTarget, onBeat { settleTarget = p; pendingTarget = nil }
+        // Dragging previews quickly; a new song settles over about two beats.
+        let k = min(1, dt * (mapFast ? 6 : max(1.2, bpm / 60 * 1.6)))
+        mapPoint.0 += (settleTarget.0 - mapPoint.0) * k
+        mapPoint.1 += (settleTarget.1 - mapPoint.1) * k
         let (near, second, share) = AdaptiveMap.nearest(mapPoint, current: sceneA, sceneB)
         settleScenes(near: near, second: second, share: share, dt: dt)
     }
 
-    /// Keep the pair stable; blend continuously; only swap a scene in once
-    /// it's fully out of view, so nothing ever pops.
+    /// Two scenes at most; weights move continuously. Scenes are opaque, so
+    /// "A under B at m" equals "B under A at 1 − m": the pair can be flipped
+    /// freely, and the fading-out one replaced once it's invisible. A fast
+    /// slide therefore passes through each scene on the way.
     private func settleScenes(near: PlayerStyle, second: PlayerStyle, share: Double, dt: Double) {
-        // Desired opacity of B over A.
-        let wanted: Double
-        if near == sceneA { wanted = second == sceneB ? share : 0 }
-        else if near == sceneB { wanted = second == sceneA ? 1 - share : 1 }
-        else { wanted = 0 }   // a new scene is coming: first fade B out, then reuse it
-        sceneMix += (wanted - sceneMix) * min(1, dt * 4)
-        if sceneMix < 0.01 && near != sceneA && near != sceneB { sceneB = near }
-        else if sceneMix < 0.01 && second != sceneB && near == sceneA && share > 0.02 { sceneB = second }
-        else if sceneMix > 0.99 && near == sceneB {
-            // B has fully taken over: make it A so a further move can bring in another.
-            sceneA = sceneB; sceneMix = 0
-            sceneB = second
+        if near != sceneA && near != sceneB {
+            // Bring `near` in by replacing whichever scene is fading out.
+            if sceneMix < 0.5 {
+                if sceneMix < 0.02 { sceneB = near } else { sceneMix += (0 - sceneMix) * min(1, dt * 12) }
+            } else {
+                if sceneMix > 0.98 { sceneA = sceneB; sceneB = near; sceneMix = 0 }
+                else { sceneMix += (1 - sceneMix) * min(1, dt * 12) }
+            }
+            return
         }
+        // Normalise so A is the nearest.
+        if near == sceneB { swap(&sceneA, &sceneB); sceneMix = 1 - sceneMix }
+        if second != sceneB && sceneMix < 0.02 { sceneB = second }
+        let wanted = second == sceneB ? share : 0
+        sceneMix += (wanted - sceneMix) * min(1, dt * (mapFast ? 10 : 4))
     }
 
     /// Reduce Motion: no clock, just reflect the finger.
@@ -405,6 +424,12 @@ struct DesignFrame {
     }
     var dropK: Double { live ? min(1, (s.time - s.drop) / 0.6) : 1 }
     let playing: Bool
+    /// Adaptive's shared colours: when set, every scene uses these instead of
+    /// its own colour stops, so a blend reads as one visual.
+    var palette: (bg: RGB, ac: RGB)? = nil
+    func bg(_ own: [RGB]) -> [RGB] { palette.map { [$0.bg, $0.bg] } ?? own }
+    func ac(_ own: [RGB]) -> [RGB] { palette.map { [$0.ac, $0.ac] } ?? own }
+
     /// false when a scene is drawn inside Adaptive (which draws its own labels).
     var chrome = true
     /// 06 only: pre-rendered type (made on the main thread).

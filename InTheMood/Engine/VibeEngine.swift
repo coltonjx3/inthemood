@@ -46,6 +46,16 @@ enum VibeEngine {
 
     private static func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
 
+    /// Intensity for the Adaptive look only (not for picking songs): energy
+    /// weighs more than tempo, so a slow but hard song doesn't read as chill.
+    static func mapIntensity(for f: AudioFeatures) -> Double {
+        var parts: [(Double, Double)] = [(sliderValue(forBPM: f.tempo), 0.3), (clamp(f.energy), 0.5)]
+        if let db = f.loudness { parts.append((clamp((db + 30) / 30), 0.1)) }
+        if let d = f.danceability { parts.append((clamp(d), 0.1)) }
+        let total = parts.reduce(0) { $0 + $1.1 }
+        return parts.reduce(0) { $0 + $1.0 * $1.1 } / total
+    }
+
     /// Character in 0...1: 1 = warm, organic, acoustic (Fireflies, Harp),
     /// 0 = electric, dark, driving (Dot Grid, Tunnel). Built from acousticness,
     /// valence and instrumentalness, tempered by energy. nil if those traits

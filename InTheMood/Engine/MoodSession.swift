@@ -14,8 +14,13 @@ final class MoodSession {
             trackByID = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             sortedVibes = pool.map(\.vibe).sorted()
             sortedCharacters = pool.compactMap(\.character).sorted()
+            sortedMapIntensities = pool.compactMap { $0.features.map(VibeEngine.mapIntensity(for:)) }.sorted()
+            if pool.count >= 5 { saveVibePoints() }
         }
     }
+    @ObservationIgnored private var sortedMapIntensities: [Double] = []
+    /// Every song's map point, saved so Adaptive is right straight after launch.
+    @ObservationIgnored private lazy var savedPoints: [String: [Double]] = Self.loadVibePoints()
     @ObservationIgnored private var trackByID: [String: ScoredTrack] = [:]
     @ObservationIgnored private var sortedVibes: [Double] = []
     @ObservationIgnored private var sortedCharacters: [Double] = []
@@ -82,8 +87,41 @@ final class MoodSession {
     /// The playing song's place on the vibe map: intensity rank and
     /// character rank (nil when its traits aren't known yet).
     func vibePoint(forTrackID id: String?) -> (intensity: Double, character: Double?)? {
-        guard let id, let t = trackByID[id] else { return nil }
-        return (intensityRank(t.vibe), t.character.flatMap { Self.rank($0, in: sortedCharacters) })
+        guard let id else { return nil }
+        if let t = trackByID[id] { return point(for: t) }
+        if let p = savedPoints[id] { return (p[0], p.count > 1 && p[1] >= 0 ? p[1] : nil) }
+        return nil
+    }
+
+    private func point(for t: ScoredTrack) -> (intensity: Double, character: Double?) {
+        let intensity = t.features.flatMap { Self.rank(VibeEngine.mapIntensity(for: $0), in: sortedMapIntensities) }
+            ?? intensityRank(t.vibe)
+        return (intensity, t.character.flatMap { Self.rank($0, in: sortedCharacters) })
+    }
+
+    private static var vibePointsURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "vibe-points.json")
+    }
+
+    private static func loadVibePoints() -> [String: [Double]] {
+        guard let data = try? Data(contentsOf: vibePointsURL),
+              let points = try? JSONDecoder().decode([String: [Double]].self, from: data) else { return [:] }
+        return points
+    }
+
+    private func saveVibePoints() {
+        var points: [String: [Double]] = [:]
+        for t in pool where !t.id.hasPrefix("demo") {
+            let p = point(for: t)
+            points[t.id] = [p.intensity, p.character ?? -1]
+        }
+        guard !points.isEmpty else { return }
+        savedPoints = points
+        let url = Self.vibePointsURL
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(points) { try? data.write(to: url, options: .atomic) }
+        }
     }
 
     private static func rank(_ x: Double, in sorted: [Double]) -> Double? {
