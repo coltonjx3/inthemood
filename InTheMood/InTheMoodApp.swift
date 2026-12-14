@@ -24,6 +24,14 @@ struct InTheMoodApp: App {
             let value = args.indices.contains(i + 1) ? Double(args[i + 1]) ?? 0.5 : 0.5
             mood.loadDemo(sliderValue: value)
         }
+        // `-showSourcePicker` opens "Pick your music" over the demo player,
+        // with made-up playlists (screenshots).
+        if args.contains("-showSourcePicker") {
+            services.demoPlaylists = ["Late Night Drive", "Sunday Morning", "Gym Rotation", "Focus",
+                                      "Dinner Party", "Road Trip 2026", "Rainy Day", "Throwbacks"]
+                .enumerated().map { PlaylistInfo(id: "demo-pl-\($0.offset)", name: $0.element,
+                                                 artworkURL: nil, trackCount: 20 + $0.offset * 17) }
+        }
         // `-startStyle <name>` saves a style to start in. (Passing `-playerStyle`
         // itself would pin the setting for that launch, so the ⋯ → Style
         // picker couldn't change it.)

@@ -26,6 +26,11 @@ struct PlayerView: View {
             SourcePickerView()
                 .preferredColorScheme(.dark)
         }
+        #if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("-showSourcePicker") { showSourcePicker = true }
+        }
+        #endif
         .task {
             services.startMonitoring()
             if mood.pool.isEmpty, let source = services.source {

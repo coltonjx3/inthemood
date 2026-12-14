@@ -111,9 +111,17 @@ final class ServiceSession {
                              trackCount: $0.tracks?.total)
             }
         case .appleMusic: amLibrary.playlists
-        case nil: []
+        case nil: noServicePlaylists
         }
     }
+
+    #if DEBUG
+    /// Screenshots (`-showSourcePicker`): playlists to list with no service connected.
+    var demoPlaylists: [PlaylistInfo] = []
+    private var noServicePlaylists: [PlaylistInfo] { demoPlaylists }
+    #else
+    private var noServicePlaylists: [PlaylistInfo] { [] }
+    #endif
 
     var tracks: [LibraryTrack] {
         switch service {
