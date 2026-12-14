@@ -155,6 +155,16 @@ final class ServiceSession {
         }
     }
 
+    /// Spotify: show the library saved last time, straight away.
+    func restoreSavedTracks(for source: LibrarySource) -> Bool {
+        service == .spotify && spotifyLibrary.restoreSaved(for: source)
+    }
+
+    /// Spotify: reload quietly; true when the tracks changed.
+    func refreshTracks(for source: LibrarySource) async -> Bool {
+        service == .spotify ? await spotifyLibrary.refresh(for: source) : false
+    }
+
     func loadTracks(for source: LibrarySource) async throws {
         switch service {
         case .spotify: try await spotifyLibrary.loadTracks(for: source)

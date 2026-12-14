@@ -41,8 +41,55 @@ final class LibraryStore {
         )
     }
 
+    // MARK: Saved library
+
+    private static func savedURL(for source: Source) -> URL {
+        // A stable name per source (FNV-1a over its JSON).
+        let bytes = (try? JSONEncoder().encode(source)) ?? Data()
+        let name = String(bytes.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }, radix: 36)
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "library-\(name).json")
+    }
+
+    /// Shows the library saved by the last successful load, if any.
+    func restoreSaved(for source: Source) -> Bool {
+        guard let data = try? Data(contentsOf: Self.savedURL(for: source)),
+              let saved = try? JSONDecoder().decode([LibraryTrack].self, from: data), !saved.isEmpty else { return false }
+        tracks = saved
+        return true
+    }
+
+    private func save(_ tracks: [LibraryTrack], for source: Source) {
+        let url = Self.savedURL(for: source)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(tracks) { try? data.write(to: url, options: .atomic) }
+        }
+    }
+
+    /// Reloads in the background while the saved library stays in use.
+    /// Returns true when the tracks changed.
+    func refresh(for source: Source) async -> Bool {
+        let before = tracks.map(\.id)
+        do {
+            try await loadTracks(for: source, quiet: true)
+            return tracks.map(\.id) != before
+        } catch {
+            NSLog("%@", "LIBRARY refresh failed: \(error.localizedDescription)")
+            loadStatus = "Couldn't refresh your library. Using the saved one."
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if loadStatus?.hasPrefix("Couldn't refresh") == true { loadStatus = nil }
+            return false
+        }
+    }
+
     func loadTracks(for source: Source) async throws {
-        loadStatus = "Fetching tracks…"
+        try await loadTracks(for: source, quiet: false)
+    }
+
+    private func loadTracks(for source: Source, quiet: Bool) async throws {
+        loadStatus = quiet ? nil : "Fetching tracks…"
+        defer { if !quiet, loadStatus?.hasPrefix("Fetch") == true { loadStatus = nil } }
         wasTruncated = false
         var loaded: [LibraryTrack]
 
@@ -52,11 +99,12 @@ final class LibraryStore {
         case .playlist(let id, _):
             loaded = try await playlistTracks(id: id)
         case .everything:
-            if playlists.isEmpty { try await loadPlaylists() }
+            // Playlists are a bonus: if they can't be read, still load liked songs.
+            if playlists.isEmpty { try? await loadPlaylists() }
             loaded = try await likedSongs()
             for playlist in playlists {
                 guard loaded.count < AppConfig.maxTracks else { break }
-                loadStatus = "Fetching “\(playlist.name)”… (\(loaded.count) tracks)"
+                if !quiet { loadStatus = "Fetching “\(playlist.name)”… (\(loaded.count) tracks)" }
                 // One unreadable playlist (e.g. Spotify restricting playlists
                 // you don't own) shouldn't sink the whole library load.
                 if let items = try? await playlistTracks(id: playlist.id) {
@@ -74,7 +122,8 @@ final class LibraryStore {
             wasTruncated = true
         }
         tracks = loaded
-        loadStatus = nil
+        save(loaded, for: source)
+        if !quiet { loadStatus = nil }
     }
 
     private func likedSongs() async throws -> [LibraryTrack] {

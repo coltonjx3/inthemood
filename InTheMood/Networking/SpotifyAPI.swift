@@ -71,13 +71,20 @@ final class SpotifyAPI {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = response as? HTTPURLResponse
-        switch http?.statusCode ?? 0 {
+        let status = http?.statusCode ?? 0
+        if !(200...299).contains(status) {
+            NSLog("%@", "SPOTIFY \(method) \(url.path) → \(status)"
+                  + (http?.value(forHTTPHeaderField: "Retry-After").map { " Retry-After=\($0)s" } ?? ""))
+        }
+        switch status {
         case 200...299:
             return data
         case 401 where !isRetry:
             return try await rawRequest(method, url, body: body, isRetry: true)
         case 429 where !isRetry:
             let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 1
+            // A long ban: give up now rather than hang; callers fall back to saved data.
+            guard retryAfter <= 30 else { throw APIError.http(429, "Rate limited for \(Int(retryAfter))s") }
             try await Task.sleep(nanoseconds: UInt64((retryAfter + 0.5) * 1_000_000_000))
             return try await rawRequest(method, url, body: body, isRetry: true)
         default:

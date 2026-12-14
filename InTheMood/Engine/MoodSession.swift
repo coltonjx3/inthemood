@@ -90,7 +90,43 @@ final class MoodSession {
         guard let id else { return nil }
         if let t = trackByID[id] { return point(for: t) }
         if let p = savedPoints[id] { return (p[0], p.count > 1 && p[1] >= 0 ? p[1] : nil) }
+        if let p = adhocPoints[id] { return p }
+        if !adhocPending.contains(id) {
+            adhocPending.insert(id)
+            Task { await placeOnDemand(id) }
+        }
         return nil
+    }
+
+    /// Songs playing in Spotify that aren't in the loaded library (or the
+    /// library couldn't load): fetch that one song's traits and rank it
+    /// against every song whose traits are cached.
+    @ObservationIgnored private var adhocPoints: [String: (intensity: Double, character: Double?)] = [:]
+    @ObservationIgnored private var adhocPending: Set<String> = []
+    @ObservationIgnored private var cachedIntensities: [Double] = []
+    @ObservationIgnored private var cachedCharacters: [Double] = []
+
+    private func placeOnDemand(_ id: String) async {
+        if cachedIntensities.isEmpty {
+            let all = await FeatureCache.shared.allFeatures()
+            cachedIntensities = all.map(VibeEngine.mapIntensity(for:)).sorted()
+            cachedCharacters = all.compactMap(VibeEngine.character(for:)).sorted()
+        }
+        let key = "sp:\(id)"
+        var features = await FeatureCache.shared.lookup([key]).hits[key]
+        if features == nil, let fetched = try? await ReccoBeatsAPI.featuresBySpotifyID([id]) {
+            features = fetched[id]
+            await FeatureCache.shared.store([key: features])
+        }
+        guard let f = features else {
+            NSLog("%@", "VIBE on-demand: no traits for \(id)")
+            return
+        }
+        let intensity = Self.rank(VibeEngine.mapIntensity(for: f), in: cachedIntensities) ?? VibeEngine.mapIntensity(for: f)
+        let character = VibeEngine.character(for: f).flatMap { Self.rank($0, in: cachedCharacters) }
+        adhocPoints[id] = (intensity, character)
+        NSLog("%@", String(format: "VIBE on-demand %@ int %.2f char %.2f → %@", id, intensity, character ?? -1,
+                           AdaptiveMap.nearestName((intensity, character ?? 0.5))))
     }
 
     private func point(for t: ScoredTrack) -> (intensity: Double, character: Double?) {

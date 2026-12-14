@@ -28,13 +28,14 @@ enum AdaptiveMap {
     ]
 
     /// Weights over the formations for a point on the map: soft (Gaussian),
-    /// trimmed to the nearest three, summing to 1.
+    /// trimmed to the nearest two, summing to 1. Narrow, so
+    /// each look shows cleanly at its own spot and hybrids live in between.
     static func weights(_ p: (Double, Double)) -> [Double] {
         var w = formations.map { f -> Double in
             let di = p.0 - f.intensity, dc = (p.1 - f.character) * 0.8
-            return exp(-(di * di + dc * dc) / (2 * 0.1 * 0.1))
+            return exp(-(di * di + dc * dc) / (2 * 0.055 * 0.055))
         }
-        let cut = w.sorted(by: >)[2]
+        let cut = w.sorted(by: >)[1]
         for i in w.indices where w[i] < cut { w[i] = 0 }
         let total = max(w.reduce(0, +), 1e-9)
         return w.map { $0 / total }
@@ -70,8 +71,9 @@ final class AdaptiveField {
     /// Smoothed formation weights.
     var weights = [Double](repeating: 0, count: AdaptiveMap.formations.count)
     private var started = false
-    /// Each point travels at its own pace, so a change ripples through the field.
-    private let pace: [Double] = (0..<count).map { 1.2 + 3.2 * rnd(Double($0) + 0.5) }
+    /// Pace varies smoothly along the field (first points move first), so
+    /// neighbours on a line stay together and a change flows along it.
+    private let pace: [Double] = (0..<count).map { 4.4 - 3.0 * Double($0) / Double(count - 1) }
     /// Each point's own copy of the formation weights, lagging the field's
     /// by its pace: points cross over one by one, so a change travels.
     private var pw = [Double](repeating: 0, count: count * AdaptiveMap.formations.count)
@@ -181,20 +183,22 @@ final class AdaptiveField {
             x += dx / d * 28 * gg; y += dy / d * 28 * gg
             return (x, y, 1.5 + 3 * wave + 3 * gg, 0.4 + 0.6 * max(wave, gg), 0)
 
-        case 4: // Band: one thick waveform pulled toward the finger
-            let x = -10 + u * 422
+        case 4: // Band: one thick waveform above the readout, pulled toward the finger
+            let x = -10 + u * 422, y0 = 245.0
             let A = (6 + 30 * c.inten) * (0.35 + 0.65 * c.pulse)
-            let pull = (c.fy - 437) * exp(-((x - c.fx) * (x - c.fx)) / (2 * 110 * 110)) * c.press
-            let y = 437 + pull + A * sin(.pi * (x + 10) / 422) * sin(x * 0.05 + c.mt * 3) * sin(x * 0.013 - c.mt)
+            let pull = (c.fy - y0) * exp(-((x - c.fx) * (x - c.fx)) / (2 * 110 * 110)) * c.press
+            let y = y0 + pull + A * sin(.pi * (x + 10) / 422) * sin(x * 0.05 + c.mt * 3) * sin(x * 0.013 - c.mt)
             return (x, y, 1.3, 0.95, i < AdaptiveField.count - 1 ? 1 : 0)
 
-        case 5: // Ring: a circle of bars thumping on the beat
-            let bar = Double(i / 2), inner = i % 2 == 0
-            let ang = bar / (Self.n / 2) * tw + c.mt * 0.15
-            let R = 150 * (1 + 0.07 * c.pulse)
-            let len = 10 + (24 + 70 * c.v) * (0.25 + 0.75 * c.pulse) * abs(sin(bar * 1.7 + c.mt * 2.3))
-            let rad = inner ? R : R + len
-            return (c.cx + cos(ang) * rad, c.cy + sin(ang) * rad, inner ? 1.1 : 1.7, 0.95, inner ? 1 : 0)
+        case 5: // Ring: the band's line closed into a circle, spiking on the beat.
+            // Same point order as Band (starting at the left, over the top),
+            // so Band ↔ Ring bends the line round instead of tangling it.
+            let ang = .pi + u * tw + c.mt * 0.15
+            let ry = c.cy - 180 * (1 - c.press)          // above the readout unless held
+            let R = 100 * (1 + 0.07 * c.pulse)
+            let spike = (0.5 + 0.5 * sin(u * 44 * .pi + c.mt * 3)) * abs(sin(u * 7 * .pi + c.mt * 1.3))
+            let rad = R + (6 + (16 + 44 * c.v) * (0.3 + 0.7 * c.pulse)) * spike
+            return (c.cx + cos(ang) * rad, ry + sin(ang) * rad, 1.3, 0.95, i < AdaptiveField.count - 1 ? 1 : 0)
 
         case 6: // Ribbon: a fast neon ribbon led by the finger, throwing sparks
             // A wandering neon line whose head sits at the finger (or the middle).

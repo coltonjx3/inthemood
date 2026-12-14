@@ -40,6 +40,12 @@ actor FeatureCache {
         save()
     }
 
+    /// Every known feature set (for ranking a song when the library isn't loaded).
+    func allFeatures() -> [AudioFeatures] {
+        loadIfNeeded()
+        return cache.values.compactMap { $0 }
+    }
+
     func clear() {
         cache = [:]
         try? FileManager.default.removeItem(at: fileURL)

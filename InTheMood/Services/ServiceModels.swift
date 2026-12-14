@@ -52,7 +52,7 @@ struct NowPlayingInfo: Equatable {
 }
 
 /// App-level track model, playable by exactly one service.
-struct LibraryTrack: Identifiable, Hashable {
+struct LibraryTrack: Identifiable, Hashable, Codable {
     let service: MusicService
     let id: String        // Spotify track ID or MusicItemID.rawValue
     let uri: String?      // Spotify only

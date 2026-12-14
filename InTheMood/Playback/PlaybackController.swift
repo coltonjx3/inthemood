@@ -29,7 +29,8 @@ final class PlaybackController {
     private(set) var beatTimes: [Double]?
     private var beatTimesTrackID: String?
     /// nil = not tried yet; false once Spotify refuses audio-analysis for this app.
-    private(set) var audioAnalysisAvailable: Bool?
+    private(set) var audioAnalysisAvailable: Bool? =
+        UserDefaults.standard.bool(forKey: "audioAnalysisClosed") ? false : nil
 
     /// Seconds into the playing song at `date`, extrapolated from the last poll.
     func position(at date: Date) -> Double? {
@@ -101,7 +102,10 @@ final class PlaybackController {
             #endif
         } catch SpotifyAPI.APIError.http(let code, let body) where code == 403 || code == 404 || code == 410 {
             // Closed for this app: use the tempo + playback position instead.
-            if code != 404 { audioAnalysisAvailable = false }
+            if code != 404 {
+                audioAnalysisAvailable = false
+                UserDefaults.standard.set(true, forKey: "audioAnalysisClosed")   // don't ask again
+            }
             #if DEBUG
             NSLog("BEATS audio-analysis unavailable: HTTP %d %@", code, String(body.prefix(160)))
             #endif

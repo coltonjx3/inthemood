@@ -29,8 +29,17 @@ struct PlayerView: View {
         .task {
             services.startMonitoring()
             if mood.pool.isEmpty, let source = services.source {
-                try? await services.loadTracks(for: source)
-                await mood.prepare(tracks: services.tracks)
+                if services.restoreSavedTracks(for: source) {
+                    // Saved library first, so playback and visuals work at once;
+                    // then refresh quietly and only re-prepare if it changed.
+                    await mood.prepare(tracks: services.tracks)
+                    if await services.refreshTracks(for: source) {
+                        await mood.prepare(tracks: services.tracks)
+                    }
+                } else {
+                    try? await services.loadTracks(for: source)
+                    await mood.prepare(tracks: services.tracks)
+                }
             }
         }
     }
