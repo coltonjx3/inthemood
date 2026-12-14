@@ -5,6 +5,11 @@ struct RootView: View {
     @Environment(MoodSession.self) private var mood
 
     var body: some View {
+        screen.measuringScreenShape()
+    }
+
+    @ViewBuilder
+    private var screen: some View {
         #if DEBUG
         if mood.demoNowPlaying != nil {
             PlayerView()

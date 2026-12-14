@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Canvas drawing for each prototype-board style, ported from the boards'
-/// JavaScript (`vals()`), in 402 × 874 design coordinates.
+/// JavaScript (`vals()`), in design coordinates: the boards' 402 × 874 on a
+/// phone, the screen's own size elsewhere (`f.L`).
 enum DesignStyles {
     static func draw(_ style: PlayerStyle, in g: inout GraphicsContext, _ f: DesignFrame) {
         switch style {
@@ -20,7 +21,7 @@ enum DesignStyles {
         }
     }
 
-    static var fullRect: Path { Path(CGRect(x: -40, y: -40, width: Design.width + 80, height: Design.height + 80)) }
+    static func fullRect(_ L: DesignLayout) -> Path { Path(CGRect(x: -40, y: -40, width: L.w + 80, height: L.h + 80)) }
 
     /// Beat spike used by 06 and 07 (a slightly softer curve than 21–30).
     static func pulse5(_ f: DesignFrame) -> Double {
@@ -39,13 +40,13 @@ enum DesignStyles {
     static func sourceLabel(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
         guard f.chrome else { return }
         g.text(Text(f.source.uppercased()).font(.system(size: 12, weight: .semibold)).tracking(1.44)
-                .foregroundStyle(ink.opacity(0.8)), 24, 82, anchor: .leading)
+                .foregroundStyle(ink.opacity(0.8)), f.L.left, f.L.topRow - 2, anchor: .leading)
     }
 
     static func hint(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
         guard f.chrome else { return }
         g.text(Text("Press and hold, then slide up or down").font(.system(size: 13))
-                .foregroundStyle(ink.opacity(0.8)), 201, 712, anchor: .top, opacity: 1 - f.s.grip)
+                .foregroundStyle(ink.opacity(0.8)), f.L.cx, f.L.hintY, anchor: .top, opacity: 1 - f.s.grip)
     }
 
     static func track(_ g: GraphicsContext, _ f: DesignFrame, titleFont: Font = .system(size: 24, weight: .heavy),
@@ -53,7 +54,7 @@ enum DesignStyles {
         guard f.chrome else { return }
         let t = Text(f.title).font(titleFont).foregroundStyle(ink)
             + Text("\n") + Text(f.artist).font(.system(size: 14)).foregroundStyle(ink.opacity(0.8))
-        g.text(t, in: CGRect(x: 24, y: 762, width: 220, height: 100),
+        g.text(t, in: f.L.trackRect,
                shadow: shadow ? .black.opacity(0.9) : nil, radius: 7)
     }
 
@@ -65,20 +66,27 @@ enum DesignStyles {
         l.stroke(p, ink, 2)
     }
 
-    /// The big BPM number with its "BPM · MOOD" line underneath.
+    /// The mood word (the headline) with its "INTENSITY ●●●○○" line underneath.
+    /// On a phone it sits where each board puts it. Elsewhere it is always
+    /// centred, at most 96 pt, about 42% down — unless `placed` keeps `y`.
     static func number(_ g: GraphicsContext, _ f: DesignFrame, font: Font, size: Double, color: Color,
                        centered: Bool, y: Double, mood: String, glow: Color? = nil, glowRadius: Double = 0,
-                       scale: Double = 1, dy: Double = 0, tracking: Double = 0, subInk: Color = .white) {
+                       scale: Double = 1, dy: Double = 0, tracking: Double = 0, subInk: Color = .white,
+                       placed: Bool = false) {
         guard f.chrome else { return }
+        let L = f.L
+        let centered = centered || !L.legacy
+        let shrink = L.legacy ? 1 : min(1, 96 / size)
+        let y = L.legacy || placed ? y : L.moodTop(size: size)
         var l = g
-        let x = centered ? 201.0 : 24.0
+        let x = centered ? L.cx : L.left
         let blockH = size * 0.95 + 22
         let oy = y + dy + blockH / 2
-        l.translateBy(x: x, y: oy); l.scaleBy(x: scale, y: scale); l.translateBy(x: -x, y: -oy)
+        l.translateBy(x: x, y: oy); l.scaleBy(x: scale * shrink, y: scale * shrink); l.translateBy(x: -x, y: -oy)
         let anchor: UnitPoint = centered ? .top : .topLeading
         // The mood word is the headline; it shrinks to fit long words.
         let word = Text(mood).font(font).tracking(tracking * size).foregroundStyle(color)
-        let fit = l.fitScale(word, maxWidth: Design.width - 48)
+        let fit = l.fitScale(word, maxWidth: L.textWidth / shrink)
         var w = l
         let wy = y + dy - size * 0.1 + size * 0.5
         w.translateBy(x: x, y: wy); w.scaleBy(x: fit, y: fit); w.translateBy(x: -x, y: -wy)
@@ -87,8 +95,8 @@ enum DesignStyles {
                 .foregroundStyle(subInk), x, y + dy + size * 0.95 + 8, anchor: anchor)
     }
 
-    static func flash(_ g: GraphicsContext, _ color: Color) {
-        g.fill(fullRect, color)
+    static func flash(_ g: GraphicsContext, _ f: DesignFrame, _ color: Color) {
+        g.fill(fullRect(f.L), color)
     }
 }
 
@@ -209,13 +217,14 @@ extension DesignStyles {
         let kick = d < 0.45 && f.live ? 1 - d / 0.45 : 0
         let flip = v >= 0.9
         let ink = BigTypeLook.ink(v), bgSolid = BigTypeLook.bgSolid(v)
+        let L = f.L
 
         // Background
         if flip {
-            g.fill(fullRect, bgSolid)
+            g.fill(fullRect(L), bgSolid)
         } else {
-            g.fill(fullRect, with: .linearGradient(Gradient(colors: [bgSolid, col(BigTypeLook.bg, v * 0.8)]),
-                                                   startPoint: .zero, endPoint: CGPoint(x: 0, y: Design.height)))
+            g.fill(fullRect(L), with: .linearGradient(Gradient(colors: [bgSolid, col(BigTypeLook.bg, v * 0.8)]),
+                                                      startPoint: .zero, endPoint: CGPoint(x: 0, y: L.h)))
         }
 
         // Scrolling outlined mood rows
@@ -223,20 +232,21 @@ extension DesignStyles {
         let unit: GraphicsContext.ResolvedImage? = assets.map {
             var r = g.resolve($0.rowUnit); r.shading = .color(ink); return r
         }
-        for (i, y) in [196.0, 292, 388, 484, 664].enumerated() {
+        for (i, y) in [196.0, 292, 388, 484, 664].map(L.y).enumerated() {
             guard let unit, let assets else { break }
             let dir: Double = i % 2 == 1 ? 1 : -1
             let tx = -520 + sin(s.phase * 0.5 + Double(i) * 1.7) * 380 * dir
             var row = g
             row.opacity = 0.1 + 0.16 * v
-            let cy = y + 38
+            let cy = y + 38 * L.ky
             row.translateBy(x: tx, y: cy)
+            row.scaleBy(x: L.k, y: L.k)
             row.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-14 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
             row.translateBy(x: 0, y: -cy)
             let uw = assets.rowUnitSize.width
             // Only the copies that can be on screen.
-            let first = max(0, Int(floor((-tx - 120) / uw)))
-            let last = Int(ceil((Design.width - tx + 120) / uw))
+            let first = max(0, Int(floor((-tx - 120) / (uw * L.k))))
+            let last = Int(ceil((L.w - tx + 120) / (uw * L.k)))
             for k in first...max(first, last) {
                 row.draw(unit, in: CGRect(origin: CGPoint(x: Double(k) * uw, y: y), size: assets.rowUnitSize))
             }
@@ -245,37 +255,49 @@ extension DesignStyles {
         // The number
         let size = 150 + 50 * v
         var n = g
-        let cx = 201.0, cy = 405.0
+        let cx = L.cx, cy = L.y(405)
         n.translateBy(x: cx + sin(s.time * 86) * top * 3, y: cy + cos(s.time * 63) * top * 3)
         n.scaleBy(x: 1 + 0.05 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick,
                   y: (1 + 1.05 * v * v) * (1 + 0.06 * pulse * (0.4 + 0.6 * inten) + 0.1 * kick))
         n.concatenate(CGAffineTransform(a: 1, b: 0, c: tan(-9 * inten * .pi / 180), d: 1, tx: 0, ty: 0))
         if let assets = f.bigType {
             // The cached 200-pt word, scaled to this size and to fit the width.
-            let k = size / 200
             let ws = assets.wordSize
-            let fit = min(1, 340 / max(ws.width * k, 1))
-            n.scaleBy(x: k * fit, y: k * fit)
+            let wordScale: Double
+            if L.legacy {
+                let k = size / 200
+                wordScale = k * min(1, 340 / max(ws.width * k, 1))
+            } else {
+                // Off a phone the hero spans the width, as tall as the screen allows.
+                let stretch = 1 + 1.05 * v * v
+                // Centred, so as wide as the nearer side allows, clear of the rail.
+                let half = min(L.cx - L.left, L.right - 24 - L.cx)
+                wordScale = min(2 * half / max(ws.width, 1),
+                                L.h * 0.36 / max(ws.height * stretch, 1))
+            }
+            n.scaleBy(x: wordScale, y: wordScale)
             var word = n.resolve(assets.word); word.shading = .color(ink)
             n.draw(word, in: CGRect(x: -ws.width / 2, y: -ws.height / 2, width: ws.width, height: ws.height))
         }
 
         // Mood + BPM line
-        g.text(Text(f.pips).font(.system(size: 26)).tracking(6).foregroundStyle(ink), 24, 606)
+        g.text(Text(f.pips).font(.system(size: 26)).tracking(6).foregroundStyle(ink), L.left, L.y(606))
         g.text(Text("INTENSITY").font(.system(size: 13, weight: .semibold)).tracking(2.08).foregroundStyle(ink),
-               378, 636, anchor: .bottomTrailing)
+               L.right, L.y(636), anchor: .bottomTrailing)
 
         // Rail on the right edge
-        g.fill(Path(CGRect(x: 389, y: 130, width: 3, height: 560)),
+        let railX = L.legacy ? 389 : L.w - L.inset.trailing - 13
+        g.fill(Path(CGRect(x: railX, y: L.y(130), width: 3, height: L.y(560))),
                flip ? hex(0x0A0604, 0.3) : .white.opacity(0.25))
-        g.fill(Path(CGRect(x: 383, y: 130 + (1 - v) * 556, width: 15, height: 4)), ink)
+        g.fill(Path(CGRect(x: railX - 6, y: L.y(130) + (1 - v) * L.y(556), width: 15, height: 4)), ink)
 
         // Top: source, title, artist
         g.text(Text(f.source.uppercased()).font(.system(size: 13, weight: .semibold)).tracking(2.08)
-                .foregroundStyle(ink), 24, 84, anchor: .leading)
+                .foregroundStyle(ink), L.left, L.topRow, anchor: .leading)
         let info = Text(f.title.uppercased()).font(.system(size: 26, weight: .heavy)).foregroundStyle(ink)
             + Text("\n") + Text(f.artist.uppercased()).font(.system(size: 15, weight: .medium)).tracking(1.2).foregroundStyle(ink)
-        g.text(info, in: CGRect(x: 24, y: 124, width: 338, height: 110))
+        g.text(info, in: CGRect(x: L.left, y: L.topRow + 40,
+                                width: L.legacy ? 338 : min(L.right - L.left - 16, 560), height: 110))
     }
 }
 
@@ -299,32 +321,36 @@ extension DesignStyles {
         let lit = max(1, Int((level * 24).rounded()))
         let topC = segColor(lit - 1)
         let ink = hex(0xEEF2F6)
+        let L = f.L
+        let mt = L.meterTop, mh = L.meterHeight, mb = mt + mh
 
-        g.fill(fullRect, hex(0x07080A))
-        g.radialBackground(center: CGPoint(x: 201, y: 0.48 * Design.height),
+        g.fill(fullRect(L), hex(0x07080A))
+        g.radialBackground(L, center: CGPoint(x: L.cx, y: 0.48 * L.h),
                            inner: rgb(topC, 0.1 + 0.16 * inten + 0.14 * pulse * (0.4 + 0.6 * inten) + 0.2 * kick),
                            outer: .clear, at: 0.7)
         var scan = Path()
-        for y in stride(from: 0.0, to: Design.height, by: 3) { scan.addRect(CGRect(x: 0, y: y, width: Design.width, height: 1)) }
+        for y in stride(from: 0.0, to: L.h, by: 3) { scan.addRect(CGRect(x: 0, y: y, width: L.w, height: 1)) }
         g.fill(scan, .white.opacity(0.035))
 
         // Top
         g.text(Text(f.source.uppercased()).font(.system(size: 13, weight: .semibold)).tracking(2.34)
-                .foregroundStyle(ink.opacity(0.78)), 24, 84, anchor: .leading)
+                .foregroundStyle(ink.opacity(0.78)), L.left, L.topRow, anchor: .leading)
         let info = Text(f.title).font(.system(size: 26, weight: .bold)).foregroundStyle(ink)
             + Text("\n") + Text(f.artist).font(.system(size: 15)).foregroundStyle(ink.opacity(0.78))
-        g.text(info, in: CGRect(x: 24, y: 116, width: 354, height: 70))
+        g.text(info, in: CGRect(x: L.left, y: L.topRow + 32, width: L.right - L.left, height: 70))
 
-        // Side bars
-        for (i, x) in [24.0, 46, 68, 318, 340, 362].enumerated() {
+        // Side bars: as many as fit either side of the meter (three a side on a phone).
+        let leftBars = Array(stride(from: L.left, through: L.cx - 115 - 16, by: 22))
+        let rightBars = Array(stride(from: L.right - 16, through: L.cx + 115, by: -22).reversed())
+        for (i, x) in (leftBars + rightBars).enumerated() {
             let di = Double(i)
             let lvl = f.live
                 ? v * (0.3 + 0.7 * abs(sin(s.beat * .pi * (0.5 + Double(i % 3) * 0.5) + di * 1.3))) * (0.75 + 0.25 * pulse)
                 : v * 0.7
-            let h = max(6, (lvl * 456 / 9).rounded() * 9)
+            let h = max(6, (lvl * mh / 9).rounded() * 9)
             var p = Path()
-            var y = 652.0
-            while y > 652 - h { p.addRect(CGRect(x: x, y: max(y - 6, 652 - h), width: 16, height: min(6, y - (652 - h)))); y -= 9 }
+            var y = mb
+            while y > mb - h { p.addRect(CGRect(x: x, y: max(y - 6, mb - h), width: 16, height: min(6, y - (mb - h)))); y -= 9 }
             g.fill(p, rgb(segColor(Int((lvl * 23).rounded())), 0.45 + 0.4 * v))
         }
 
@@ -335,7 +361,8 @@ extension DesignStyles {
         var glows: [(Path, Color)] = []
         for k in 0..<24 {
             let i = 23 - k, on = i < lit
-            let rect = CGRect(x: 116, y: 196 + Double(k) * 19, width: 170, height: 14)
+            let pitch = mh / 24
+            let rect = CGRect(x: L.cx - 85, y: mt + Double(k) * pitch, width: 170, height: pitch * 14 / 19)
             let seg = Path(roundedRect: rect, cornerRadius: 3)
             if on {
                 let breathe = f.live ? 0.62 + 0.38 * sin(s.phase * 2.4 - Double(i) * 0.45) : 1
@@ -352,7 +379,7 @@ extension DesignStyles {
             for (p, c) in glows { l.fill(p, c) }
         }
         let peak = f.live ? s.peak : v
-        let peakRect = Path(roundedRect: CGRect(x: 104, y: 196 + (1 - peak) * 456 - 8, width: 194, height: 4), cornerRadius: 2)
+        let peakRect = Path(roundedRect: CGRect(x: L.cx - 97, y: mt + (1 - peak) * mh - 8, width: 194, height: 4), cornerRadius: 2)
         var pl = g; pl.addFilter(.shadow(color: .white, radius: 5)); pl.fill(peakRect, .white)
 
         // Readout
@@ -361,12 +388,13 @@ extension DesignStyles {
             .foregroundStyle(rgb(topC))
         var wl = g
         let fit = wl.fitScale(word, maxWidth: 250)
-        wl.translateBy(x: 24, y: 700); wl.scaleBy(x: fit, y: fit); wl.translateBy(x: -24, y: -700)
-        wl.text(word, 24, 700, anchor: .leading,
+        let ry = L.meterReadoutY
+        wl.translateBy(x: L.left, y: ry); wl.scaleBy(x: fit, y: fit); wl.translateBy(x: -L.left, y: -ry)
+        wl.text(word, L.left, ry, anchor: .leading,
                 glow: rgb(topC, 0.7), glowRadius: (10 + 20 * inten + 14 * pulse * (0.4 + 0.6 * inten)) / 2)
         g.text(Text("LEVEL").font(.system(size: 13, weight: .semibold)).tracking(2.6)
-                .foregroundStyle(ink.opacity(0.78)), 378, 682, anchor: .topTrailing)
+                .foregroundStyle(ink.opacity(0.78)), L.right, ry - 18, anchor: .topTrailing)
         g.text(Text(f.pips).font(.system(size: 15)).tracking(3)
-                .foregroundStyle(rgb(topC)), 378, 704, anchor: .topTrailing)
+                .foregroundStyle(rgb(topC)), L.right, ry + 4, anchor: .topTrailing)
     }
 }

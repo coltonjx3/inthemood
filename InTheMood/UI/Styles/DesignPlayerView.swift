@@ -15,31 +15,53 @@ struct DesignPlayerView: View {
     @State private var isDragging = false
     @State private var lastTick: Int?
 
-    /// How far a drag moves the tempo across its whole range, in design points.
-    private var travel: Double {
+    /// How far a drag moves the tempo across its whole range, in design points
+    /// (scaled to the screen's height off a phone).
+    private func travel(_ L: DesignLayout) -> Double {
         switch style {
-        case .visualizer: 250
-        case .bigType: Design.height * 0.5
-        default: 430
+        case .visualizer: L.travel(250)
+        case .bigType: L.h * 0.5
+        default: L.travel(430)
         }
     }
 
     var body: some View {
+        // The outer reader sees the safe area; the board itself runs edge to edge.
+        GeometryReader { outer in
+            let i = outer.safeAreaInsets
+            let full = CGSize(width: outer.size.width + i.leading + i.trailing,
+                              height: outer.size.height + i.top + i.bottom)
+            board(DesignLayout(size: full, safe: i))
+                #if DEBUG
+                .onAppear { LayoutLog.log("player", full, i) }
+                .onChange(of: full) { LayoutLog.log("player", full, i) }
+                #endif
+        }
+        .onAppear {
+            #if DEBUG
+            state.demoFinger = ProcessInfo.processInfo.arguments.contains("-demoFinger")
+            #endif
+            state.peak = mood.sliderValue
+        }
+        .onChange(of: mood.dropCount) { state.drop = state.time }
+    }
+
+    private func board(_ L: DesignLayout) -> some View {
         GeometryReader { geo in
-            let sx = geo.size.width / Design.width
-            let sy = geo.size.height / Design.height
+            let sx = geo.size.width / L.w
+            let sy = geo.size.height / L.h
 
             ZStack(alignment: .topLeading) {
                 TimelineView(.animation(minimumInterval: 1.0 / 75, paused: reduceMotion)) { timeline in  // ≤ 60 fps on 120 Hz screens
                     #if DEBUG
                     let s0 = CACurrentMediaTime()
-                    let frame = makeFrame(date: timeline.date)
+                    let frame = makeFrame(date: timeline.date, layout: L)
                     let _ = PerfLog.shared.recordStep(CACurrentMediaTime() - s0)
                     #else
-                    let frame = makeFrame(date: timeline.date)
+                    let frame = makeFrame(date: timeline.date, layout: L)
                     #endif
                     Canvas(opaque: true, rendersAsynchronously: true) { context, size in
-                        context.scaleBy(x: size.width / Design.width, y: size.height / Design.height)
+                        context.scaleBy(x: size.width / frame.L.w, y: size.height / frame.L.h)
                         #if DEBUG
                         let t0 = CACurrentMediaTime()
                         DesignStyles.draw(style, in: &context, frame)
@@ -51,17 +73,17 @@ struct DesignPlayerView: View {
                 }
                 .ignoresSafeArea()
 
-                gestureLayer(sx: sx, sy: sy)
+                gestureLayer(L, sx: sx, sy: sy)
 
                 PlayerMenu(showSourcePicker: $showSourcePicker, ink: ink,
                            background: ink.opacity(0.12))
-                    .position(x: (Design.width - 20 - 22) * sx, y: 84 * sy)
+                    .position(x: L.menuX * sx, y: L.topRow * sy)
                     // 21 shows its tempo readout in this corner while you hold.
                     .opacity(style == .visualizer && (isDragging || state.demoFinger) ? 0 : 1)
                     .animation(.easeOut(duration: 0.15), value: isDragging)
 
-                transport
-                    .position(x: transportCenter.x * sx, y: transportCenter.y * sy)
+                transport(L)
+                    .position(x: transportCenter(L).x * sx, y: transportCenter(L).y * sy)
 
                 // Playback problems (no Spotify device, API errors) must stay visible.
                 if let message = services.analysisStatus ?? services.loadStatus ?? services.statusMessage ?? mood.prepareError {
@@ -72,8 +94,8 @@ struct DesignPlayerView: View {
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
                         // Top-left row (over the source label), clear of the ⋯ button.
-                        .frame(width: (Design.width - 16 - 70) * sx, alignment: .leading)
-                        .position(x: (16 + (Design.width - 16 - 70) / 2) * sx, y: 84 * sy)
+                        .frame(width: pillWidth(L) * sx, alignment: .leading)
+                        .position(x: (pillLeft(L) + pillWidth(L) / 2) * sx, y: L.topRow * sy)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
@@ -81,18 +103,18 @@ struct DesignPlayerView: View {
             .coordinateSpace(name: "designSpace")
         }
         .ignoresSafeArea()
-        .onAppear {
-            #if DEBUG
-            state.demoFinger = ProcessInfo.processInfo.arguments.contains("-demoFinger")
-            #endif
-            state.peak = mood.sliderValue
-        }
-        .onChange(of: mood.dropCount) { state.drop = state.time }
+    }
+
+    private func pillLeft(_ L: DesignLayout) -> Double { L.legacy ? 16 : L.inset.leading + 16 }
+    private func pillWidth(_ L: DesignLayout) -> Double {
+        L.legacy ? Design.width - 16 - 70 : min(520, L.menuX - 28 - pillLeft(L))
     }
 
     // MARK: - Frame
 
-    private func makeFrame(date: Date) -> DesignFrame {
+    private func makeFrame(date: Date, layout L: DesignLayout) -> DesignFrame {
+        state.L = L
+        let dragTravel = travel(L)
         let v = mood.sliderValue
         let playing = mood.isPlaying || (mood.nowPlaying == nil)
         if style == .adaptive {
@@ -110,9 +132,9 @@ struct DesignPlayerView: View {
             state.still()
         } else {
             state.step(date: date, v: v, bpm: mood.beatBPM(isDragging: isDragging),
-                       songBeat: mood.beatPosition(at: date), playing: playing, style: style, travel: travel)
+                       songBeat: mood.beatPosition(at: date), playing: playing, style: style, travel: dragTravel)
         }
-        var frame = DesignFrame(s: state, v: v, live: !reduceMotion,
+        var frame = DesignFrame(s: state, L: L, v: v, live: !reduceMotion,
                            source: services.source?.title ?? "In the Mood",
                            title: Self.short(mood.nowPlaying?.name ?? "Press and hold to start"),
                            artist: mood.nowPlaying?.artist ?? (mood.isPreparing ? "Reading your library…" : "Your whole library"),
@@ -129,12 +151,13 @@ struct DesignPlayerView: View {
     // MARK: - Gesture
 
     @ViewBuilder
-    private func gestureLayer(sx: Double, sy: Double) -> some View {
+    private func gestureLayer(_ L: DesignLayout, sx: Double, sy: Double) -> some View {
         let meter = style == .levelMeter
+        let dragTravel = travel(L)
         // 07 drags inside the meter only, absolute; everything else anywhere, relative.
         let rect = meter
-            ? CGRect(x: 104 * sx, y: 186 * sy, width: 194 * sx, height: 476 * sy)
-            : CGRect(x: 0, y: 0, width: Design.width * sx, height: Design.height * sy)
+            ? CGRect(x: (L.cx - 97) * sx, y: (L.meterTop - 10) * sy, width: 194 * sx, height: (L.meterHeight + 20) * sy)
+            : CGRect(x: 0, y: 0, width: L.w * sx, height: L.h * sy)
 
         Color.clear
             .contentShape(Rectangle())
@@ -156,8 +179,8 @@ struct DesignPlayerView: View {
                             Haptics.grab()
                         }
                         let t: Double = meter
-                            ? 1 - (g.location.y / sy - 186 - 10) / 456
-                            : state.t0 + (state.y0 - g.location.y) / (travel * sy)
+                            ? 1 - (g.location.y / sy - L.meterTop) / L.meterHeight
+                            : state.t0 + (state.y0 - g.location.y) / (dragTravel * sy)
                         mood.sliderValue = clamp01(t)
                         state.fx = g.location.x / sx
                         state.fy = g.location.y / sy
@@ -197,16 +220,16 @@ struct DesignPlayerView: View {
         }
     }
 
-    private var transportCenter: CGPoint {
+    private func transportCenter(_ L: DesignLayout) -> CGPoint {
         switch style {
-        case .bigType: CGPoint(x: Design.width / 2, y: 760 + 32)
-        case .levelMeter: CGPoint(x: Design.width - 24 - 72, y: 770 + 30)
-        default: CGPoint(x: Design.width - 24 - 62, y: 758 + 31)
+        case .bigType: L.bigTypeTransport
+        case .levelMeter: L.meterTransport
+        default: L.transport
         }
     }
 
     @ViewBuilder
-    private var transport: some View {
+    private func transport(_ L: DesignLayout) -> some View {
         switch style {
         case .bigType:
             let v = mood.sliderValue
@@ -230,7 +253,7 @@ struct DesignPlayerView: View {
                 .accessibilityLabel("Skip to another song at this tempo")
             }
             .buttonStyle(.plain)
-            .frame(width: Design.width - 48)
+            .frame(width: L.bigTypeTransportWidth)
 
         case .levelMeter:
             HStack(spacing: 12) {

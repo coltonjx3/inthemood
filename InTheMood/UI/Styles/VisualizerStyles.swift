@@ -11,16 +11,17 @@ extension DesignStyles {
         let BG: [RGB] = [(8, 16, 34), (20, 12, 44), (38, 8, 30), (42, 12, 6)]
         let AC: [RGB] = [(90, 210, 225), (130, 140, 255), (214, 110, 255), (255, 84, 150), (255, 132, 48)]
         let accent = col(AC, v), ink = hex(0xF4F2FF)
+        let L = f.L, K = L.k
         let cx = s.ox, cy = s.oy
         let breath = f.live ? 0.5 + 0.5 * sin(s.mt * 1.4) : 0.5
         let th = pulse * (0.3 + 0.7 * inten) + 0.25 * breath * (1 - inten) + (1 - dropK) * 0.9
         let sc = (1 + 0.14 * th) * (1 - 0.08 * s.grip)
-        let R = 86 * sc, w = 0.3 + 0.7 * inten, r0 = R + 14
+        let R = 86 * sc * K, w = 0.3 + 0.7 * inten, r0 = R + 14 * K
         let mood = v < 0.2 ? "Drift" : v < 0.45 ? "Easy" : v < 0.7 ? "Groove" : v < 0.9 ? "Hype" : "Peak"
 
-        g.radialBackground(center: CGPoint(x: 201, y: 0.46 * Design.height), inner: col(BG, v), outer: hex(0x04040A), at: 0.92)
+        g.radialBackground(L, center: CGPoint(x: L.cx, y: 0.46 * L.h), inner: col(BG, v), outer: hex(0x04040A), at: 0.92)
         // Halo
-        g.glowDot(cx, cy, 260 * (0.86 + 0.22 * th + 0.2 * inten), col(AC, v, 0.55), opacity: 0.3 + 0.35 * inten + 0.3 * th)
+        g.glowDot(cx, cy, 260 * K * (0.86 + 0.22 * th + 0.2 * inten), col(AC, v, 0.55), opacity: 0.3 + 0.35 * inten + 0.3 * th)
 
         var c = g
         shake(&c, f)
@@ -41,20 +42,22 @@ extension DesignStyles {
             let a = Double(i) / Double(N) * .pi * 2 - .pi / 2, ca = cos(a), sa = sin(a)
             let slow = 0.5 + 0.5 * sin(k * 0.45 + s.mt * 1.2)
             let fast = abs(sin(k * 1.7 + s.mt * 2.3) * cos(k * 0.61 - s.mt * 1.7))
-            let len = 5 + (10 + 64 * v) * ((1 - w) * slow * 0.6 + w * (0.25 + 0.75 * pulse) * fast) + (1 - dropK) * 30
+            let len = (5 + (10 + 64 * v) * ((1 - w) * slow * 0.6 + w * (0.25 + 0.75 * pulse) * fast) + (1 - dropK) * 30) * K
             bars.segment(cx + r0 * ca, cy + r0 * sa, cx + (r0 + len) * ca, cy + (r0 + len) * sa)
-            echo.segment(cx + (r0 + len + 9) * ca, cy + (r0 + len + 9) * sa,
-                         cx + (r0 + len * 1.6 + 12) * ca, cy + (r0 + len * 1.6 + 12) * sa)
+            echo.segment(cx + (r0 + len + 9 * K) * ca, cy + (r0 + len + 9 * K) * sa,
+                         cx + (r0 + len * 1.6 + 12 * K) * ca, cy + (r0 + len * 1.6 + 12 * K) * sa)
             if sp > 0.05 && i % 2 == 0 {
                 ghost1.segment(g1.0 + r0 * ca, g1.1 + r0 * sa, g1.0 + (r0 + len) * ca, g1.1 + (r0 + len) * sa)
                 ghost2.segment(g2.0 + r0 * ca, g2.1 + r0 * sa, g2.0 + (r0 + len) * ca, g2.1 + (r0 + len) * sa)
             }
         }
-        for i in 0..<30 {
+        // Drifting dots: off a phone they reach the far corners, and there are more of them.
+        let reach = L.legacy ? 400 : max(400 * K, hypot(L.w, L.h) / 2)
+        for i in 0..<Int(30 * reach / 400) {
             let di = Double(i)
             let a = di * 2.399
             let fr = fract(di * 0.137 + s.phase * 0.2 * (1 + Double(i % 3) * 0.35))
-            let r = 120 + fr * 400
+            let r = 120 * K + fr * reach
             dots.circle(cx + cos(a) * r, cy + sin(a) * r, 1 + 3.4 * fr)
         }
         c.fill(dots, accent.opacity(0.22 + 0.6 * inten))
@@ -76,12 +79,12 @@ extension DesignStyles {
         for i in 0..<3 {
             let fr = fract(s.beat + Double(i) / 3)
             let k = 1 + 2.6 * fr
-            var p = Path(); p.circle(cx, cy, 109 * k)
+            var p = Path(); p.circle(cx, cy, 109 * K * k)
             c.stroke(p, accent.opacity((1 - fr) * (0.12 + 0.7 * inten)), 2 * k)
         }
         if dropK < 1 {
             let k = 1 + 3.4 * dropK
-            var p = Path(); p.circle(cx, cy, 109 * k)
+            var p = Path(); p.circle(cx, cy, 109 * K * k)
             c.stroke(p, .white.opacity(1 - dropK), 2 * k)
         }
 
@@ -89,17 +92,19 @@ extension DesignStyles {
         if s.grip > 0.01 {
             var r = c
             r.opacity = s.grip
-            let rx = s.side == 1 ? 318.0 : 14.0
-            let ry = max(150, min(486, s.ay - (1 - s.t0) * 250))
+            let rh = L.travel(250)   // as long as the drag that crosses it
+            let rx = s.side == 1 ? L.w - (L.legacy ? 0 : L.inset.trailing) - 84
+                                 : (L.legacy ? 0 : L.inset.leading) + 14
+            let ry = max(L.y(150), min(L.y(486), s.ay - (1 - s.t0) * rh))
             r.translateBy(x: rx, y: ry)
-            r.fill(Path(roundedRect: CGRect(x: s.side == 1 ? 60 : 8, y: 0, width: 2, height: 250), cornerRadius: 1), ink.opacity(0.55))
+            r.fill(Path(roundedRect: CGRect(x: s.side == 1 ? 60 : 8, y: 0, width: 2, height: rh), cornerRadius: 1), ink.opacity(0.55))
             for (i, n) in ["INTENSE", "", "", "", "CHILL"].enumerated() {
-                let y = Double(i) * 62.5
+                let y = Double(i) * rh / 4
                 r.fill(Path(CGRect(x: s.side == 1 ? 52 : 8, y: y - 1, width: 10, height: 2)), ink.opacity(0.8))
                 r.draw(Text(n).font(.system(size: 12, weight: .semibold)).foregroundStyle(ink.opacity(0.85)),
                        at: CGPoint(x: s.side == 1 ? 44 : 26, y: y), anchor: s.side == 1 ? .trailing : .leading)
             }
-            var dot = Path(); dot.circle(s.side == 1 ? 61 : 9, (1 - v) * 250, 7)
+            var dot = Path(); dot.circle(s.side == 1 ? 61 : 9, (1 - v) * rh, 7)
             var dl = r; dl.addFilter(.shadow(color: accent, radius: 7))
             dl.fill(dot, accent)
             r.stroke(dot, ink.opacity(0.9), 2)
@@ -118,7 +123,7 @@ extension DesignStyles {
 
         // Orb
         let deep = col(AC.map { ($0.0 * 0.42, $0.1 * 0.42, $0.2 * 0.42) }, v)
-        let orbR = 86 * sc
+        let orbR = 86 * sc * K
         var orb = Path(); orb.circle(cx, cy, orbR)
         c.drawLayer { l in
             l.addFilter(.shadow(color: col(AC, v, 0.45 + 0.4 * inten), radius: (30 + 60 * inten + 50 * th) / 2))
@@ -134,7 +139,7 @@ extension DesignStyles {
             c.stroke(ring, ink.opacity(0.22 * s.grip), 10 * s.grip)
         }
         var o = c
-        o.translateBy(x: cx, y: cy); o.scaleBy(x: sc, y: sc)
+        o.translateBy(x: cx, y: cy); o.scaleBy(x: sc * K, y: sc * K)
         let dark = hex(0x0B0A18)
         let orbWord = Text(mood.uppercased()).font(.system(size: 30, weight: .heavy)).tracking(-0.5).foregroundStyle(dark)
         var ow = o
@@ -146,17 +151,17 @@ extension DesignStyles {
 
         // Resting labels, and the readout while holding
         c.text(Text(mood.uppercased()).font(.system(size: 22, weight: .heavy)).tracking(6.6).foregroundStyle(accent),
-               201, 632, anchor: .top, opacity: 1 - s.grip)
+               L.cx, L.legacy ? 632 : L.hintY - 36, anchor: .top, opacity: 1 - s.grip)
         c.text(Text("Press and hold anywhere, then slide up or down").font(.system(size: 13)).foregroundStyle(ink.opacity(0.8)),
-               201, 668, anchor: .top, opacity: 1 - s.grip)
+               L.cx, L.legacy ? 668 : L.hintY, anchor: .top, opacity: 1 - s.grip)
         sourceLabel(c, f, ink: ink)
         c.text(Text(mood.uppercased()).font(.system(size: 34, weight: .heavy)).tracking(-0.5).foregroundStyle(accent),
-               378, 62, anchor: .topTrailing, opacity: s.grip)
+               L.right, L.topRow - 22, anchor: .topTrailing, opacity: s.grip)
         c.text(Text("INTENSITY  \(f.pips)").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(ink),
-               378, 108, anchor: .topTrailing, opacity: s.grip)
+               L.right, L.topRow + 24, anchor: .topTrailing, opacity: s.grip)
         track(c, f, ink: ink)
 
-        flash(g, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.14 * (1 - dropK)))
+        flash(g, f, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.14 * (1 - dropK)))
     }
 
     // MARK: 22 Water
@@ -167,27 +172,30 @@ extension DesignStyles {
         let AC: [RGB] = [(130, 226, 224), (104, 204, 255), (220, 246, 255)]
         let accent = col(AC, v)
         let mood = v < 0.2 ? "Still" : v < 0.45 ? "Drifting" : v < 0.7 ? "Flowing" : v < 0.9 ? "Rapids" : "Storm"
+        let L = f.L, mx = L.cx, my = L.h / 2
 
-        g.fill(fullRect, with: .linearGradient(Gradient(colors: [col(BG, v), hex(0x020D18)]),
-                                               startPoint: .zero, endPoint: CGPoint(x: 0, y: Design.height)))
+        g.fill(fullRect(L), with: .linearGradient(Gradient(colors: [col(BG, v), hex(0x020D18)]),
+                                                  startPoint: .zero, endPoint: CGPoint(x: 0, y: L.h)))
         var c = g
         shake(&c, f)
-        c.fill(fullRect, with: .radialGradient(
+        c.fill(fullRect(L), with: .radialGradient(
             Gradient(stops: [.init(color: col(AC, v, 0.2 + 0.2 * inten + 0.12 * pulse), location: 0),
                              .init(color: .clear, location: 0.62)]),
-            center: CGPoint(x: 201, y: -87), startRadius: 0, endRadius: 982))
+            center: CGPoint(x: mx, y: L.y(-87)), startRadius: 0,
+            endRadius: L.legacy ? 982 : hypot(mx, L.h - L.y(-87))))
         c.glowDot(s.fx, s.fy, 110, .white.opacity(0.5), opacity: 0.55 * s.press)
 
         // Water lines bent by the beat and by the finger's wake
         let T = s.trail.filter { s.time - $0.t < 0.9 }
         let env = 0.4 + 0.6 * pulse, tw = Double.pi * 2
-        var L = [Path(), Path()]
-        for j in 0..<15 {
+        var lines = [Path(), Path()]
+        // As many lines, and points along them, as the screen needs (15 × 17 on a phone).
+        for j in 0..<(Int((L.h - 146) / 52) + 1) {
             let y0 = 70 + Double(j) * 52
             var pts: [CGPoint] = []
-            for i in 0...16 {
+            for i in 0...Int((L.w + 14) / 26) {
                 let x = -7 + Double(i) * 26
-                let dc = hypot(x - 201, y0 - 437)
+                let dc = hypot(x - mx, y0 - my)
                 let dy = (1.5 + 5 * inten) * sin(x * 0.022 + s.mt * (0.8 + 1.6 * v) + Double(j) * 0.9)
                     + (4 + 16 * inten) * env * sin(dc * 0.045 - s.beat * tw) * exp(-dc / 260)
                 var fd = 0.0
@@ -199,7 +207,7 @@ extension DesignStyles {
                 fd += (y0 > s.fy ? 1 : -1) * 26 * exp(-d2 / 7200) * s.press
                 pts.append(CGPoint(x: x, y: y0 + dy + max(-58, min(58, fd))))
             }
-            L[j % 2].smooth(pts)
+            lines[j % 2].smooth(pts)
         }
         var R = [Path(), Path(), Path()]
         for r in s.rip {
@@ -218,11 +226,11 @@ extension DesignStyles {
         if f.live {
             for i in 0..<3 {
                 let fr = fract(s.beat + Double(i) / 3)
-                if i == 0 || inten > 0.1 { R[fr < 0.33 ? 0 : fr < 0.66 ? 1 : 2].circle(201, 437, 40 + fr * (180 + 220 * inten)) }
+                if i == 0 || inten > 0.1 { R[fr < 0.33 ? 0 : fr < 0.66 ? 1 : 2].circle(mx, my, 40 + fr * (180 + 220 * inten)) }
             }
         }
-        c.stroke(L[1], accent.opacity(0.45), 1.4)
-        c.stroke(L[0], accent.opacity(0.95), 1.8)
+        c.stroke(lines[1], accent.opacity(0.45), 1.4)
+        c.stroke(lines[0], accent.opacity(0.95), 1.8)
         c.stroke(wake, .white.opacity(0.55 * min(1, hypot(s.fvx, s.fvy) / 250)), 2.2)
         c.stroke(bub, .white.opacity(0.7), 1.4)
         c.stroke(R[2], .white.opacity(0.16), 1.2)
@@ -247,17 +255,23 @@ extension DesignStyles {
         let accent = col(AC, v), w = 0.3 + 0.7 * inten
         let mood = v < 0.2 ? "Glow" : v < 0.45 ? "Flow" : v < 0.7 ? "Bright" : v < 0.9 ? "Blaze" : "Overload"
 
-        g.radialBackground(center: CGPoint(x: 201, y: 437), inner: col(BG, v), outer: hex(0x030208), at: 0.92)
+        let L = f.L, my = L.fieldLine
+        // Off a phone the bars sit under the readout, scaled to the room there.
+        let room = L.legacy ? 1 : min(1, L.fieldRoom / 170)
+        g.radialBackground(L, center: CGPoint(x: L.cx, y: L.h / 2), inner: col(BG, v), outer: hex(0x030208), at: 0.92)
         var c = g
         shake(&c, f)
-        c.fill(Path(CGRect(x: 0, y: 436, width: Design.width, height: 2)), accent.opacity(0.25))
+        c.fill(Path(CGRect(x: 0, y: my - 1, width: L.w, height: 2)), accent.opacity(0.25))
+        // 30 bars on a phone; a wider screen gets more, keeping the spacing.
+        let nb = L.legacy ? 30 : Int((L.w - 24) / 13) + 1
+        let x0 = L.legacy ? 12 : (L.w - Double(nb - 1) * 13) / 2
         var bars = Path()
-        for i in 0..<30 {
-            let k = abs(Double(i) - 14.5), x = 12 + Double(i) * 13
+        for i in 0..<nb {
+            let k = abs(Double(i) - Double(nb - 1) / 2), x = x0 + Double(i) * 13
             let slow = 0.5 + 0.5 * sin(k * 0.5 + s.mt * 1.2)
             let fast = abs(sin(k * 1.7 + s.mt * 2.3) * cos(k * 0.61 - s.mt * 1.7))
-            let h = 3 + (12 + 150 * v) * ((1 - w) * slow * 0.5 + w * (0.2 + 0.8 * pulse) * fast) * (1 - k / 26) + (1 - dropK) * 40
-            bars.segment(x, 437 - h, x, 437 + h)
+            let h = (3 + (12 + 150 * v) * ((1 - w) * slow * 0.5 + w * (0.2 + 0.8 * pulse) * fast) * (1 - k / (26 * Double(nb) / 30)) + (1 - dropK) * 40) * room
+            bars.segment(x, my - h, x, my + h)
         }
         c.stroke(bars, accent.opacity(0.55 + 0.45 * inten), 8)
 
@@ -285,7 +299,7 @@ extension DesignStyles {
                scale: 1 + 0.05 * pulse * (0.3 + inten), tracking: -0.04)
         hint(c, f)
         track(c, f)
-        flash(g, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.12 * (1 - dropK)))
+        flash(g, f, col(AC, v, 0.1 * pulse * (0.4 + 0.6 * inten) + 0.12 * (1 - dropK)))
     }
 
     // MARK: 25 Harp
@@ -297,25 +311,26 @@ extension DesignStyles {
         let accent = col(AC, v), dim = col(AC, v, 0.5)
         let mood = v < 0.2 ? "Lullaby" : v < 0.45 ? "Gentle" : v < 0.7 ? "Lively" : v < 0.9 ? "Fiery" : "Furioso"
 
-        g.radialBackground(center: CGPoint(x: 201, y: 0.44 * Design.height), inner: col(BG, v), outer: hex(0x050606), at: 0.92)
+        let L = f.L, W = L.w, mx = L.cx
+        g.radialBackground(L, center: CGPoint(x: mx, y: 0.44 * L.h), inner: col(BG, v), outer: hex(0x050606), at: 0.92)
         var c = g
         shake(&c, f)
         var G = [Path(), Path(), Path()]
         var lit = Path()
         for j in 0..<22 {
-            let y = 252 + Double(j) * 21.5
+            let y = DesignState.harpY(j, L)
             let held = s.press > 0.5 && abs(s.fy - y) < 10
             let a = s.amp[j] * sin(s.time * (34 + Double(21 - j) * 2.2) + Double(j))
             if held {
                 lit.move(to: CGPoint(x: 0, y: y))
                 lit.addLine(to: CGPoint(x: s.fx, y: s.fy))
-                lit.addLine(to: CGPoint(x: 402, y: y))
+                lit.addLine(to: CGPoint(x: W, y: y))
             } else if s.amp[j] > 2 {
-                lit.move(to: CGPoint(x: 0, y: y)); lit.addQuadCurve(to: CGPoint(x: 402, y: y), control: CGPoint(x: 201, y: y + 2 * a))
-                lit.move(to: CGPoint(x: 0, y: y)); lit.addQuadCurve(to: CGPoint(x: 402, y: y), control: CGPoint(x: 201, y: y - 2 * a))
+                lit.move(to: CGPoint(x: 0, y: y)); lit.addQuadCurve(to: CGPoint(x: W, y: y), control: CGPoint(x: mx, y: y + 2 * a))
+                lit.move(to: CGPoint(x: 0, y: y)); lit.addQuadCurve(to: CGPoint(x: W, y: y), control: CGPoint(x: mx, y: y - 2 * a))
             } else {
                 let b = j < 8 ? 0 : j < 15 ? 1 : 2
-                G[b].move(to: CGPoint(x: 0, y: y)); G[b].addQuadCurve(to: CGPoint(x: 402, y: y), control: CGPoint(x: 201, y: y + 2 * a))
+                G[b].move(to: CGPoint(x: 0, y: y)); G[b].addQuadCurve(to: CGPoint(x: W, y: y), control: CGPoint(x: mx, y: y + 2 * a))
             }
         }
         c.stroke(G[0], dim, 1.2)
@@ -344,14 +359,18 @@ extension DesignStyles {
         let tw = Double.pi * 2
         let lag = s.trail.count > 8 ? s.trail[s.trail.count - 8] : nil
 
-        g.radialBackground(center: CGPoint(x: 201, y: 437), inner: col(BG, v), outer: hex(0x040507), at: 0.94)
+        let L = f.L, mx = L.cx, my = L.h / 2
+        g.radialBackground(L, center: CGPoint(x: mx, y: my), inner: col(BG, v), outer: hex(0x040507), at: 0.94)
         var c = g
         shake(&c, f)
+        // A centred grid at a fixed pitch: 11 × 21 on a phone, more columns on a wide screen.
+        let cols = Int((L.w - 62) / 34) + 1, rows = Int((L.h - (L.legacy ? 194 : 120)) / 34) + 1
+        let gx = (L.w - Double(cols - 1) * 34) / 2, gy = (L.h - Double(rows - 1) * 34) / 2
         var D = [Path(), Path(), Path()]
-        for j in 0..<21 {
-            for i in 0..<11 {
-                var x = 31 + Double(i) * 34, y = 97 + Double(j) * 34
-                let dc = hypot(x - 201, y - 437)
+        for j in 0..<rows {
+            for i in 0..<cols {
+                var x = gx + Double(i) * 34, y = gy + Double(j) * 34
+                let dc = hypot(x - mx, y - my)
                 let wave = pow(max(0, sin(dc * 0.03 - s.beat * tw)), 3) * (0.35 + 0.65 * inten)
                     + (1 - dropK) * max(0, 1 - abs(dc - dropK * 520) / 60)
                 let dx = x - s.fx, dy = y - s.fy, d = max(hypot(dx, dy), 1)
@@ -386,14 +405,15 @@ extension DesignStyles {
         let accent = col(AC, v), ink = hex(0x15120F)
         let mood = v < 0.2 ? "Slack" : v < 0.45 ? "Loose" : v < 0.7 ? "Taut" : v < 0.9 ? "Tight" : "Snapping"
         let A = (5 + 34 * inten) * (0.3 + 0.7 * pulse) + 3, sp = 2 + 6 * v
+        let L = f.L, W = L.w, my = L.fieldLine
 
         func line(_ pull: Double, _ k: Double) -> [CGPoint] {
             var pts: [CGPoint] = []
             var x = -6.0
-            while x <= 408 {
-                let span = x < s.px ? s.px + 6 : 408 - s.px
+            while x <= W + 6 {
+                let span = x < s.px ? s.px + 6 : W + 6 - s.px
                 let sh = max(0, 1 - abs(x - s.px) / max(span, 1))
-                let y = 437 + pull * sh + A * k * sin(.pi * (x + 6) / 414) * (1 - 0.75 * sh * s.press)
+                let y = my + pull * sh + A * k * sin(.pi * (x + 6) / (W + 12)) * (1 - 0.75 * sh * s.press)
                     * sin(x * 0.09 + s.mt * sp) * sin(x * 0.021 - s.mt * 1.3)
                 pts.append(CGPoint(x: x, y: y))
                 x += 12
@@ -401,26 +421,26 @@ extension DesignStyles {
             return pts
         }
 
-        g.fill(fullRect, col(BG, v))
+        g.fill(fullRect(L), col(BG, v))
         var c = g
         shake(&c, f)
         var band = Path(); band.smooth(line(s.pull, 1))
         var fill = band
-        fill.addLine(to: CGPoint(x: 408, y: 874)); fill.addLine(to: CGPoint(x: -6, y: 874)); fill.closeSubpath()
+        fill.addLine(to: CGPoint(x: W + 6, y: L.h)); fill.addLine(to: CGPoint(x: -6, y: L.h)); fill.closeSubpath()
         var e1 = Path(); e1.smooth(line(s.p1, 1.4))
         var e2 = Path(); e2.smooth(line(s.p2, 1.9))
         c.fill(fill, accent.opacity(0.14))
         c.stroke(e2, accent.opacity(0.3), 3)
         c.stroke(e1, accent.opacity(0.6), 4)
         c.stroke(band, ink, 5 + 5 * inten + 2 * pulse * (0.4 + 0.6 * inten))
-        var pins = Path(); pins.circle(4, 437, 9); pins.circle(398, 437, 9)
+        var pins = Path(); pins.circle(4, my, 9); pins.circle(W - 4, my, 9)
         c.fill(pins, ink)
         if s.press > 0.01 {
             var k = c; k.opacity = s.press
             let r = 13 * (1 + 0.3 * s.grip)
-            var knot = Path(); knot.circle(s.px, 437 + s.pull, r + 6)
+            var knot = Path(); knot.circle(s.px, my + s.pull, r + 6)
             k.fill(knot, accent)
-            var inner = Path(); inner.circle(s.px, 437 + s.pull, r)
+            var inner = Path(); inner.circle(s.px, my + s.pull, r)
             k.fill(inner, ink)
         }
         fingerRing(c, f, ink: ink)
@@ -440,16 +460,19 @@ extension DesignStyles {
         let accent = col(AC, v), near = col(AC, min(1, v + 0.12))
         let mood = v < 0.2 ? "Drift" : v < 0.45 ? "Glide" : v < 0.7 ? "Rush" : v < 0.9 ? "Dive" : "Freefall"
         let beatK = 1 + 0.08 * pulse * (0.3 + inten) + (1 - dropK) * 0.15
+        let L = f.L, mx = L.cx, my = L.h / 2
+        // Rings stay round; on a bigger screen they just reach further.
+        let reach = L.legacy ? 1 : max(1, hypot(L.w, L.h) / hypot(Design.width, Design.height))
 
-        g.radialBackground(center: CGPoint(x: s.vx, y: s.vy), inner: col(BG, v), outer: hex(0x030308), at: 0.85)
+        g.radialBackground(L, center: CGPoint(x: s.vx, y: s.vy), inner: col(BG, v), outer: hex(0x030308), at: 0.85)
         var c = g
         shake(&c, f)
         c.glowDot(s.vx, s.vy, 150 * (0.5 + 0.4 * inten + 0.25 * pulse), col(AC, v, 0.5 + 0.3 * pulse))
         var H = [Path(), Path(), Path()]
         for k in 0..<14 {
             let z = fract((Double(k) + s.phase * 0.55) / 14)
-            let R = (12 + 480 * z * z) * beatK, u = pow(z, 1.3)
-            let cx = s.vx + (201 - s.vx) * u, cy = s.vy + (437 - s.vy) * u
+            let R = (12 + 480 * reach * z * z) * beatK, u = pow(z, 1.3)
+            let cx = s.vx + (mx - s.vx) * u, cy = s.vy + (my - s.vy) * u
             let rot = z * 0.9 + s.mt * 0.1 + pulse * (0.4 + 0.6 * inten) * 0.08
             let b = z < 0.36 ? 0 : z < 0.68 ? 1 : 2
             for sIdx in 0..<6 {
@@ -462,7 +485,7 @@ extension DesignStyles {
         var sl = Path()
         for i in 0..<16 {
             let a = Double(i) * 2.399, fr = fract(rnd(Double(i)) + s.phase * 0.7)
-            let r1 = 30 + fr * fr * 420, r2 = r1 + 14 + (60 + 120 * inten) * fr
+            let r1 = 30 + fr * fr * 420 * reach, r2 = r1 + 14 + (60 + 120 * inten) * fr
             sl.segment(s.vx + cos(a) * r1, s.vy + sin(a) * r1, s.vx + cos(a) * r2, s.vy + sin(a) * r2)
         }
         c.stroke(sl, .white.opacity(0.15 + 0.7 * inten), 1.4)
@@ -487,11 +510,12 @@ extension DesignStyles {
         let accent = col(AC, v)
         let mood = v < 0.2 ? "Dusk" : v < 0.45 ? "Glow" : v < 0.7 ? "Dance" : v < 0.9 ? "Swirl" : "Wildfire"
 
-        g.radialBackground(center: CGPoint(x: 201, y: 0.46 * Design.height), inner: col(BG, v), outer: hex(0x030706), at: 0.92)
+        let L = f.L, ground = L.h - 300 * L.ky
+        g.radialBackground(L, center: CGPoint(x: L.cx, y: 0.46 * L.h), inner: col(BG, v), outer: hex(0x030706), at: 0.92)
         var c = g
         shake(&c, f)
-        c.fill(Path(CGRect(x: 0, y: 574, width: Design.width, height: 300)), with: .linearGradient(
-            Gradient(colors: [.clear, .black.opacity(0.55)]), startPoint: CGPoint(x: 0, y: 574), endPoint: CGPoint(x: 0, y: 874)))
+        c.fill(Path(CGRect(x: 0, y: ground, width: L.w, height: L.h - ground)), with: .linearGradient(
+            Gradient(colors: [.clear, .black.opacity(0.55)]), startPoint: CGPoint(x: 0, y: ground), endPoint: CGPoint(x: 0, y: L.h)))
         var halo = Path(), cores = Path(), tails = Path()
         for (i, p) in s.flies.enumerated() {
             let di = Double(i)

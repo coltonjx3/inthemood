@@ -1,7 +1,9 @@
 import SwiftUI
 
-// Shared helpers for the prototype-board styles (06, 07, 21–30). Everything
-// is drawn in the prototypes' 402 × 874 design space and scaled to the screen.
+// Shared helpers for the prototype-board styles (06, 07, 21–30). On a phone
+// everything is drawn in the prototypes' 402 × 874 design space and scaled to
+// the screen; on other screen shapes the space is the screen itself (see
+// `DesignLayout`), so positions are written against its width and height.
 
 enum Design {
     static let width = 402.0
@@ -75,11 +77,11 @@ extension GraphicsContext {
     }
 
     /// CSS-style radial gradient over the whole design frame.
-    func radialBackground(center: CGPoint, inner: Color, outer: Color, at stop: Double) {
-        let far = [CGPoint(x: 0, y: 0), CGPoint(x: Design.width, y: 0),
-                   CGPoint(x: 0, y: Design.height), CGPoint(x: Design.width, y: Design.height)]
+    func radialBackground(_ L: DesignLayout, center: CGPoint, inner: Color, outer: Color, at stop: Double) {
+        let far = [CGPoint(x: 0, y: 0), CGPoint(x: L.w, y: 0),
+                   CGPoint(x: 0, y: L.h), CGPoint(x: L.w, y: L.h)]
             .map { hypot($0.x - center.x, $0.y - center.y) }.max() ?? 500
-        fill(Path(CGRect(x: -40, y: -40, width: Design.width + 80, height: Design.height + 80)),
+        fill(Path(CGRect(x: -40, y: -40, width: L.w + 80, height: L.h + 80)),
              with: .radialGradient(Gradient(stops: [.init(color: inner, location: 0),
                                                     .init(color: outer, location: stop)]),
                                    center: center, startRadius: 0, endRadius: far))
@@ -130,6 +132,10 @@ struct TrailPoint {
 /// Per-frame simulation state, ported from the prototypes' shared engine.
 /// A plain class: mutating it never triggers a SwiftUI update.
 final class DesignState {
+    /// The design space this frame is laid out in (set by the view).
+    var L = DesignLayout() {
+        didSet { if L != oldValue { relayout(from: oldValue) } }
+    }
     var time = 0.0, beat = 0.0, phase = 0.0, drop = -9.0
     /// Musical time: advances in a surge on every beat, then glides (about
     /// one unit per second at 120 BPM). Ambient motion runs on this so it
@@ -163,13 +169,38 @@ final class DesignState {
     // 28 Tunnel
     var vx = 201.0, vy = 437.0
     // 29 Fireflies
-    var flies: [[Double]] = (0..<44).map { i in
-        let a = Double(i) * 2.399
-        return [201 + cos(a) * 130, 420 + sin(a) * 130, 0, 0]
-    }
+    var flies: [[Double]] = DesignState.makeFlies(44, DesignLayout())
     var fliesBeat = 0
 
     var holding: Bool { dragging || demoFinger }
+
+    /// More fireflies on a wide screen, so the field fills it.
+    static func fliesCount(_ L: DesignLayout) -> Int {
+        Int((44 * fliesSpread(L)).rounded())
+    }
+
+    /// How much wider than on a phone the fireflies' resting orbit is.
+    static func fliesSpread(_ L: DesignLayout) -> Double {
+        L.legacy ? 1 : max(1, (L.w / 2 - 60) / 180)
+    }
+
+    static func makeFlies(_ n: Int, _ L: DesignLayout) -> [[Double]] {
+        (0..<n).map { i in
+            let a = Double(i) * 2.399
+            return [L.cx + cos(a) * 130 * fliesSpread(L), L.y(420) + sin(a) * 130, 0, 0]
+        }
+    }
+
+    /// The screen changed shape (a foldable opened or closed): move resting
+    /// things to the new centre so nothing flies across the screen.
+    private func relayout(from old: DesignLayout) {
+        let sx = L.w / old.w, sy = L.h / old.h
+        fx *= sx; fy *= sy; pfx = fx; pfy = fy
+        ox *= sx; oy *= sy; ovx = 0; ovy = 0; oh.removeAll()
+        vx *= sx; vy *= sy; px *= sx; ly *= sy
+        trail.removeAll(); rip.removeAll(); bub.removeAll(); sparks.removeAll()
+        flies = Self.makeFlies(Self.fliesCount(L), L)
+    }
 
     /// Advance one frame. `v` is the slider value, `bpm` the beat tempo.
     /// `songBeat` is the playing song's position in beats; without it the beat
@@ -183,8 +214,8 @@ final class DesignState {
         time += dt
 
         if demoFinger && !dragging {
-            fx = 201 + sin(time * 0.9) * 46 + sin(time * 0.37) * 22
-            fy = 437 + (0.5 - v) * travel * 0.92
+            fx = L.cx + sin(time * 0.9) * 46 + sin(time * 0.37) * 22
+            fy = L.h / 2 + (0.5 - v) * travel * 0.92
         }
         grip += ((holding ? 1 : 0) - grip) * min(1, dt * 14)
         let before = beat
@@ -261,7 +292,7 @@ final class DesignState {
         mapPoint = mapTarget
         grip = dragging ? 1 : 0
         press = grip
-        ox = dragging ? fx : 201; oy = dragging ? fy : 400
+        ox = dragging ? fx : L.cx; oy = dragging ? fy : L.y(400)
         field.update(self, dt: 1 / 60, v: 0.5, playing: false, live: false)
     }
 
@@ -273,14 +304,14 @@ final class DesignState {
             peak = max(peak - dt * 0.22, level)
 
         case .visualizer:
-            if dragging && !was { side = fx < 150 ? 1 : 0; ay = fy }
+            if dragging && !was { side = fx < L.w * 150 / Design.width ? 1 : 0; ay = fy }
             was = dragging
             if dragging || demoFinger {
                 let k = min(1, dt * 22)
                 ox += (fx - ox) * k; oy += (fy - oy) * k; ovx = 0; ovy = 0
             } else {
-                ovx += ((201 - ox) * 150 - ovx * 13) * dt
-                ovy += ((400 - oy) * 150 - ovy * 13) * dt
+                ovx += ((L.cx - ox) * 150 - ovx * 13) * dt
+                ovy += ((L.y(400) - oy) * 150 - ovy * 13) * dt
                 ox += ovx * dt; oy += ovy * dt
             }
             if oh.last.map({ time - $0.2 > 0.025 }) ?? true {
@@ -314,7 +345,7 @@ final class DesignState {
         case .harp:
             let k = exp(-dt * 2.4)
             for j in 0..<22 {
-                let y = 252 + Double(j) * 21.5
+                let y = Self.harpY(j, L)
                 amp[j] *= k
                 if holding && (ly - y) * (fy - y) < 0 {
                     amp[j] = min(26, amp[j] + 9 + abs(fvy) * 0.012)
@@ -331,7 +362,7 @@ final class DesignState {
 
         case .elastic:
             if holding {
-                pull += (fy - 437 - pull) * min(1, dt * 30); pv = 0
+                pull += (fy - L.fieldLine - pull) * min(1, dt * 30); pv = 0
                 px += (fx - px) * min(1, dt * 30)
             } else {
                 pv += (-300 * pull - 6.5 * pv) * dt
@@ -341,19 +372,21 @@ final class DesignState {
             p2 += (p1 - p2) * min(1, dt * 9)
 
         case .tunnel:
-            let tx = 201 + (fx - 201) * 0.9 * press, ty = 437 + (fy - 437) * 0.9 * press
+            let tx = L.cx + (fx - L.cx) * 0.9 * press, ty = L.h / 2 + (fy - L.h / 2) * 0.9 * press
             vx += (tx - vx) * min(1, dt * 9); vy += (ty - vy) * min(1, dt * 9)
 
         case .fireflies:
             let held = press > 0.5
             let b = Int(floor(beat)), kick = b != fliesBeat
             fliesBeat = b
-            let hx = held ? fx : 201, hy = held ? fy : 420
+            let hx = held ? fx : L.cx, hy = held ? fy : L.y(420)
+            let spread = Self.fliesSpread(L)
+            if flies.count != Self.fliesCount(L) { flies = Self.makeFlies(Self.fliesCount(L), L) }
             for i in flies.indices {
                 let di = Double(i)
                 let ang = di * 2.399 + mt * (0.5 + rnd(di) * 0.9) * (0.6 + 2 * v) * (i % 2 == 1 ? 1 : -1)
                 let r = held ? 16 + rnd(di + 50) * 70 : 104 + rnd(di + 90) * 76
-                let tx = hx + cos(ang) * r, ty = hy + sin(ang) * r
+                let tx = hx + cos(ang) * r * (held ? 1 : spread), ty = hy + sin(ang) * r
                 let k = 14 + 34 * rnd(di + 7)
                 var p = flies[i]
                 p[2] += ((tx - p[0]) * k - p[2] * 5.5 + (Double.random(in: 0..<1) - 0.5) * 420 * (0.1 + inten)) * dt
@@ -371,11 +404,18 @@ final class DesignState {
             break
         }
     }
+
+    /// 25 Harp: string j's resting height.
+    static func harpY(_ j: Int, _ L: DesignLayout) -> Double {
+        L.y(252 + Double(j) * 21.5)
+    }
 }
 
 /// Values every style's draw function gets for one frame.
 struct DesignFrame {
     let s: DesignState
+    /// The design space (402 × 874 on a phone, the screen elsewhere).
+    let L: DesignLayout
     let v: Double
     let live: Bool
     let source: String

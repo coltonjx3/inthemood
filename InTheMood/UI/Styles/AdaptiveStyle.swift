@@ -86,6 +86,10 @@ final class AdaptiveField {
     private struct Ctx {
         let t, mt, beat, pulse, v, inten, fx, fy, press, phase, cx, cy: Double
         let held: Bool
+        /// The design space; line formations span its width, round ones keep their shape.
+        let L: DesignLayout
+        /// How much further than on a phone loose formations spread sideways.
+        var spread: Double { L.wide ? max(1, (L.w / 2 - 60) / 240) : 1 }
     }
 
     func update(_ s: DesignState, dt: Double, v: Double, playing: Bool, live: Bool) {
@@ -99,8 +103,10 @@ final class AdaptiveField {
 
         let held = s.press > 0.5
         let follow = min(1, dt * 7)
-        cx += ((held ? s.fx : 201) - cx) * follow
-        cy += ((held ? s.fy : 420) - cy) * follow
+        let L = s.L
+        if !started { cx = L.cx; cy = L.y(420) }
+        cx += ((held ? s.fx : L.cx) - cx) * follow
+        cy += ((held ? s.fy : L.y(420)) - cy) * follow
 
         let pulse = live && playing ? pow(1 - fract(s.beat), 6) * (Int(floor(s.beat)).isMultiple(of: 4) ? 1 : 0.72) : 0
         let inten = max(0, (v - 0.45) / 0.55)
@@ -110,7 +116,7 @@ final class AdaptiveField {
         let whole = Int(floor(s.beat))
         for j in amps.indices {
             amps[j] *= decay
-            let sy = 200 + Double(j) * 30
+            let sy = L.y(200 + Double(j) * 30)
             if held && (lastFy - sy) * (s.fy - sy) < 0 { amps[j] = min(22, amps[j] + 9 + abs(s.fvy) * 0.01) }
             if live && playing && whole != lastBeat && ((j + whole) % 3 == 0 || inten > 0.7) {
                 amps[j] = min(22, amps[j] + 2.5 + 8 * inten)
@@ -120,7 +126,7 @@ final class AdaptiveField {
 
         let c = Ctx(t: s.time, mt: s.mt, beat: s.beat, pulse: pulse, v: v, inten: inten,
                     fx: s.fx, fy: s.fy, press: s.press, phase: s.phase, cx: cx, cy: cy,
-                    held: held)
+                    held: held, L: L)
         let F = w.count
         for i in 0..<Self.count {
             let base = i * F
@@ -146,11 +152,12 @@ final class AdaptiveField {
     /// Formation k's wish for point i: (x, y, radius, brightness, link to i+1).
     private func target(_ k: Int, _ i: Int, _ c: Ctx) -> (Double, Double, Double, Double, Double) {
         let di = Double(i), u = di / (Self.n - 1), tw = Double.pi * 2
+        let L = c.L, W = L.w, mx = L.cx, my = L.h / 2
         switch k {
         case 0: // Surface: wave lines that swell on the beat and part round the finger
             let line = Double(i / 40), col = Double(i % 40)
-            let x = -10 + col * 422 / 39, y0 = 150 + line * 82
-            let dc = hypot(x - 201, y0 - 437)
+            let x = -10 + col * (W + 20) / 39, y0 = L.y(150 + line * 82)
+            let dc = hypot(x - mx, y0 - my)
             var dy = (2 + 6 * c.inten) * sin(x * 0.02 + c.mt * 1.6 + line * 0.9)
                 + (6 + 16 * c.inten) * (0.4 + 0.6 * c.pulse) * sin(dc * 0.045 - c.beat * tw) * exp(-dc / 260)
             let d2 = (x - c.fx) * (x - c.fx) + (y0 - c.fy) * (y0 - c.fy)
@@ -160,23 +167,26 @@ final class AdaptiveField {
         case 1: // Swarm: drifting fireflies that gather round the finger
             let dir: Double = i % 2 == 0 ? 1 : -1
             let ang = di * 2.399 + c.mt * (0.35 + rnd(di) * 0.8) * dir
-            let ox = c.held ? c.fx : 201, oy = c.held ? c.fy : 430
+            let ox = c.held ? c.fx : mx, oy = c.held ? c.fy : L.y(430)
             var rad = c.held ? 18 + rnd(di + 50) * 95 : 60 + rnd(di + 90) * 180
             rad *= 1 + 0.16 * c.pulse
+            let rx = c.held ? 1 : c.spread, ry = c.held ? 1 : L.k
             let twinkle = 0.55 + 0.45 * sin(c.t * (1.5 + rnd(di) * 3) + di)
-            return (ox + cos(ang) * rad + sin(c.t * 1.3 + di) * 5, oy + sin(ang) * rad * 1.1,
+            return (ox + cos(ang) * rad * rx + sin(c.t * 1.3 + di) * 5, oy + sin(ang) * rad * 1.1 * ry,
                     1.4 + 2.2 * rnd(di + 3) + c.pulse, twinkle, 0)
 
         case 2: // Strings: horizontal strings that ring when crossed and on the beat
             let s = i / 20, p = Double(i % 20)
-            let x = -10 + p * 422 / 19, y0 = 200 + Double(s) * 30
+            let x = -10 + p * (W + 20) / 19, y0 = L.y(200 + Double(s) * 30)
             let disp = amps[s] * sin(p / 19 * .pi) * sin(c.t * (30 + Double(s) * 2) + Double(s))
             return (x, y0 + disp, 0.9, 0.6 + 0.4 * min(1, amps[s] / 10), i % 20 < 19 ? 1 : 0)
 
         case 3: // Lattice: a grid that ripples from the centre on each beat
-            let col = Double(i % 16), row = Double(i / 16)
-            var x = 18 + col * 366 / 15, y = 120 + row * 640 / 19
-            let dc = hypot(x - 201, y - 437)
+            // 16 × 20 on a phone; 20 × 16 on a wide screen, so the cells stay square-ish.
+            let cols = L.wide ? 20 : 16, rows = AdaptiveField.count / cols
+            let col = Double(i % cols), row = Double(i / cols)
+            var x = 18 + col * (W - 36) / Double(cols - 1), y = L.y(120) + row * L.y(640) / Double(rows - 1)
+            let dc = hypot(x - mx, y - my)
             let wave = pow(max(0, sin(dc * 0.03 - c.beat * tw)), 3) * (0.35 + 0.65 * c.inten)
             let dx = x - c.fx, dy = y - c.fy, d = max(hypot(dx, dy), 1)
             let gg = exp(-(d * d) / 9000) * c.press
@@ -184,27 +194,28 @@ final class AdaptiveField {
             return (x, y, 1.5 + 3 * wave + 3 * gg, 0.4 + 0.6 * max(wave, gg), 0)
 
         case 4: // Band: one thick waveform above the readout, pulled toward the finger
-            let x = -10 + u * 422, y0 = 245.0
+            let x = -10 + u * (W + 20), y0 = L.y(245)
             let A = (6 + 30 * c.inten) * (0.35 + 0.65 * c.pulse)
             let pull = (c.fy - y0) * exp(-((x - c.fx) * (x - c.fx)) / (2 * 110 * 110)) * c.press
-            let y = y0 + pull + A * sin(.pi * (x + 10) / 422) * sin(x * 0.05 + c.mt * 3) * sin(x * 0.013 - c.mt)
+            let y = y0 + pull + A * sin(.pi * (x + 10) / (W + 20)) * sin(x * 0.05 + c.mt * 3) * sin(x * 0.013 - c.mt)
             return (x, y, 1.3, 0.95, i < AdaptiveField.count - 1 ? 1 : 0)
 
         case 5: // Ring: the band's line closed into a circle, spiking on the beat.
             // Same point order as Band (starting at the left, over the top),
             // so Band ↔ Ring bends the line round instead of tangling it.
             let ang = .pi + u * tw + c.mt * 0.15
-            let ry = c.cy - 180 * (1 - c.press)          // above the readout unless held
-            let R = 100 * (1 + 0.07 * c.pulse)
+            let ry = c.cy - L.y(180) * (1 - c.press)          // above the readout unless held
+            let R = 100 * L.k * (1 + 0.07 * c.pulse)
             let spike = (0.5 + 0.5 * sin(u * 44 * .pi + c.mt * 3)) * abs(sin(u * 7 * .pi + c.mt * 1.3))
-            let rad = R + (6 + (16 + 44 * c.v) * (0.3 + 0.7 * c.pulse)) * spike
+            let rad = R + (6 + (16 + 44 * c.v) * (0.3 + 0.7 * c.pulse)) * L.k * spike
             return (c.cx + cos(ang) * rad, ry + sin(ang) * rad, 1.3, 0.95, i < AdaptiveField.count - 1 ? 1 : 0)
 
         case 6: // Ribbon: a fast neon ribbon led by the finger, throwing sparks
             // A wandering neon line whose head sits at the finger (or the middle).
+            let ex = c.spread * L.k, ey = L.k
             func path(_ u: Double) -> (Double, Double) {
-                (150 * sin(c.mt * 1.1 + u * 4.2) + 40 * sin(c.mt * 2.3 + u * 9),
-                 230 * sin(c.mt * 0.7 + u * 3.1 + 1) + 30 * sin(c.mt * 1.9 + u * 7))
+                ((150 * sin(c.mt * 1.1 + u * 4.2) + 40 * sin(c.mt * 2.3 + u * 9)) * ex,
+                 (230 * sin(c.mt * 0.7 + u * 3.1 + 1) + 30 * sin(c.mt * 1.9 + u * 7)) * ey)
             }
             let sparks = 60, line = AdaptiveField.count - sparks
             if i >= line {
@@ -223,7 +234,8 @@ final class AdaptiveField {
             let ang = col / 40 * tw + z * 0.9 + c.mt * 0.1
             let sector = Double.pi / 3
             let hex = 1 / cos(ang.truncatingRemainder(dividingBy: sector) - sector / 2)
-            let rad = (14 + z * z * 520) * hex * (1 + 0.06 * c.pulse)
+            let reach = L.legacy ? 1 : max(1, hypot(L.w, L.h) / hypot(Design.width, Design.height))
+            let rad = (14 + z * z * 520 * reach) * hex * (1 + 0.06 * c.pulse)
             return (c.cx + cos(ang) * rad, c.cy + sin(ang) * rad, 0.7 + 2 * z, 0.15 + z * (0.6 + 0.4 * c.pulse),
                     i % 40 < 39 ? 1 : 0)
         }
@@ -236,7 +248,7 @@ extension DesignStyles {
         let pal = AdaptiveMap.palette(s.mapPoint)
         let accent = rgb(pal.ac), pulse = f.pulse
 
-        g.radialBackground(center: CGPoint(x: 201, y: 0.47 * Design.height),
+        g.radialBackground(f.L, center: CGPoint(x: f.L.cx, y: 0.47 * f.L.h),
                            inner: rgb(pal.bg), outer: hex(0x030306), at: 0.95)
         g.glowDot(s.fx, s.fy, 120, rgb(pal.ac, 0.5), opacity: 0.4 * s.press)
 
@@ -264,17 +276,20 @@ extension DesignStyles {
         g.fill(halos, accent.opacity(0.14 + 0.1 * pulse))
         g.fill(dim, accent.opacity(0.75))
         g.fill(bright, Color.white.opacity(0.95))
-        flash(g, accent.opacity(0.06 * pulse * (0.4 + 0.6 * f.inten)))
+        flash(g, f, accent.opacity(0.06 * pulse * (0.4 + 0.6 * f.inten)))
 
         // Labels.
         var c = g
         c.addFilter(.shadow(color: .black.opacity(0.5), radius: 6))
         sourceLabel(c, f)
+        // Kept at the board's proportion everywhere (not raised to 42%), so the
+        // band and ring above it have room.
+        let top = f.L.y(372)
         number(c, f, font: .system(size: 96, weight: .bold, design: .rounded), size: 96, color: .white,
-               centered: true, y: 372, mood: VibeTheme(f.v).descriptor,
-               scale: 1 + 0.05 * pulse * (0.4 + 0.6 * f.inten), tracking: -0.02)
+               centered: true, y: top, mood: VibeTheme(f.v).descriptor,
+               scale: 1 + 0.05 * pulse * (0.4 + 0.6 * f.inten), tracking: -0.02, placed: true)
         c.text(Text(AdaptiveMap.nearestName(s.mapPoint).uppercased()).font(.system(size: 11, weight: .semibold))
-                .tracking(2.2).foregroundStyle(.white.opacity(0.7)), 201, 372 + 96 * 0.95 + 30, anchor: .top)
+                .tracking(2.2).foregroundStyle(.white.opacity(0.7)), f.L.cx, top + 96 * 0.95 + 30, anchor: .top)
         hint(c, f)
         track(c, f, shadow: true)
         fingerRing(c, f)
