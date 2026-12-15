@@ -64,12 +64,8 @@ final class AppleMusicLibrary {
         case .everything:
             if playlists.isEmpty { try await loadPlaylists() }
             loadedSongs = try await librarySongs()
-            for playlist in playlists {
-                guard loadedSongs.count < AppConfig.maxTracks else { break }
-                loadStatus = "Fetching “\(playlist.name)”… (\(loadedSongs.count) songs)"
-                if let songs = try? await playlistSongs(id: playlist.id) {
-                    loadedSongs += songs
-                }
+            if loadedSongs.count < AppConfig.maxTracks {
+                loadedSongs += await allPlaylistSongs()
             }
         }
 
@@ -106,6 +102,30 @@ final class AppleMusicLibrary {
             loadStatus = "Fetching songs… (\(songs.count))"
         }
         return songs
+    }
+
+    /// Every playlist's songs, a few playlists at a time, in playlist order.
+    private func allPlaylistSongs() async -> [Song] {
+        let ids = playlists.map(\.id)
+        var results = [[Song]?](repeating: nil, count: ids.count)
+        var finished = 0
+        await withTaskGroup(of: (Int, [Song]?).self) { group in
+            var next = 0
+            func addNext() {
+                guard next < ids.count else { return }
+                let index = next, id = ids[index]
+                group.addTask { (index, try? await self.playlistSongs(id: id)) }
+                next += 1
+            }
+            for _ in 0..<4 { addNext() }
+            while let (index, songs) = await group.next() {
+                results[index] = songs
+                finished += 1
+                loadStatus = "Reading your playlists… \(finished) of \(ids.count)"
+                addNext()
+            }
+        }
+        return results.compactMap { $0 }.flatMap { $0 }
     }
 
     private func playlistSongs(id: String) async throws -> [Song] {

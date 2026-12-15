@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Shown right after connecting: loads the whole library ("Everything" —
 /// liked songs + every playlist, deduped), reads tempos, then hands off to
-/// the player. The source can still be narrowed later from the ⋯ menu.
+/// the player once enough songs are ready. The source can still be narrowed
+/// later from the ⋯ menu.
 struct LibraryLoadingView: View {
     @Environment(ServiceSession.self) private var services
     @Environment(MoodSession.self) private var mood
@@ -59,7 +60,10 @@ struct LibraryLoadingView: View {
     private func loadEverything() async {
         do {
             try await services.loadTracks(for: .everything)
-            await mood.prepare(tracks: services.tracks)
+            // Open the player as soon as a few dozen songs have a tempo; the
+            // rest keep loading behind it (its status line shows progress).
+            await mood.prepareUntilPlayable(tracks: services.tracks)
+            guard !Task.isCancelled else { return }
             services.source = .everything
         } catch {
             errorMessage = error.localizedDescription

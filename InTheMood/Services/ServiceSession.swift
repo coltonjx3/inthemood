@@ -257,32 +257,59 @@ final class ServiceSession {
     // MARK: - Audio features
 
     /// Features keyed by featureKey, fetching and caching misses via the
-    /// service-appropriate pipeline.
-    func features(for tracks: [LibraryTrack]) async throws -> [String: AudioFeatures] {
+    /// service-appropriate pipeline. Misses are fetched in rounds; each round
+    /// is saved as it lands and `partial` gets everything known so far, so a
+    /// player can start before the whole library is read.
+    func features(for tracks: [LibraryTrack],
+                  partial: (([String: AudioFeatures]) -> Void)? = nil) async throws -> [String: AudioFeatures] {
         let keys = tracks.map(\.featureKey)
         var (hits, unknown) = await FeatureCache.shared.lookup(keys)
         guard !unknown.isEmpty else { return hits }
 
         let unknownKeys = Set(unknown)
         let missTracks = tracks.filter { unknownKeys.contains($0.featureKey) }
+        let cached = hits.count
+        let total = tracks.count
+        partial?(hits)
 
-        let entries: [String: AudioFeatures?]
-        switch service {
-        case .spotify:
-            let fetched = try await ReccoBeatsAPI.featuresBySpotifyID(missTracks.map(\.id))
-            entries = Dictionary(uniqueKeysWithValues: missTracks.map { ($0.featureKey, fetched[$0.id]) })
-        case .appleMusic:
-            analysisStatus = "Matching tracks… 0/\(missTracks.count)"
-            defer { analysisStatus = nil }
-            entries = try await AppleMusicFeatureFetcher.fetch(tracks: missTracks) { done, total in
-                self.analysisStatus = "Matching tracks… \(done)/\(total)"
-            }
-        case nil:
-            return hits
+        func landed(_ entries: [String: AudioFeatures?]) async {
+            await FeatureCache.shared.store(entries)
+            hits.merge(entries.compactMapValues { $0 }) { existing, _ in existing }
+            partial?(hits)
         }
 
-        await FeatureCache.shared.store(entries)
-        hits.merge(entries.compactMapValues { $0 }) { existing, _ in existing }
+        switch service {
+        case .spotify:
+            var done = 0
+            analysisStatus = Self.readingStatus(cached, total)
+            defer { analysisStatus = nil }
+            let ids = missTracks.map(\.id)
+            let keyByID = Dictionary(missTracks.map { ($0.id, $0.featureKey) }, uniquingKeysWith: { a, _ in a })
+            try await ReccoBeatsAPI.forEachBatch(ids) { chunk, found in
+                // IDs asked for but absent have no data: cache them as misses.
+                done += chunk.count
+                var entries: [String: AudioFeatures?] = [:]
+                for id in chunk { if let key = keyByID[id] { entries[key] = .some(found[id]) } }
+                await landed(entries)
+                analysisStatus = Self.readingStatus(cached + done, total)
+            } fetch: { chunk in
+                try await ReccoBeatsAPI.batchBySpotifyID(chunk)
+            }
+        case .appleMusic:
+            analysisStatus = Self.readingStatus(cached, total)
+            defer { analysisStatus = nil }
+            try await AppleMusicFeatureFetcher.fetch(tracks: missTracks) { done, _ in
+                self.analysisStatus = Self.readingStatus(cached + done, total)
+            } onRound: { entries in
+                await landed(entries)
+            }
+        case nil:
+            break
+        }
         return hits
+    }
+
+    private static func readingStatus(_ done: Int, _ total: Int) -> String {
+        "Reading tempos… \(done.formatted()) of \(total.formatted()) songs"
     }
 }

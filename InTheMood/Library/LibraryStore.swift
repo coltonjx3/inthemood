@@ -88,8 +88,8 @@ final class LibraryStore {
     }
 
     private func loadTracks(for source: Source, quiet: Bool) async throws {
-        loadStatus = quiet ? nil : "Fetching tracks…"
-        defer { if !quiet, loadStatus?.hasPrefix("Fetch") == true { loadStatus = nil } }
+        loadStatus = quiet ? nil : "Fetching your songs…"
+        defer { if !quiet { loadStatus = nil } }
         wasTruncated = false
         var loaded: [LibraryTrack]
 
@@ -100,17 +100,11 @@ final class LibraryStore {
             loaded = try await playlistTracks(id: id)
         case .everything:
             // Playlists are a bonus: if they can't be read, still load liked songs.
+            // Liked songs and the first playlists load side by side.
             if playlists.isEmpty { try? await loadPlaylists() }
-            loaded = try await likedSongs()
-            for playlist in playlists {
-                guard loaded.count < AppConfig.maxTracks else { break }
-                if !quiet { loadStatus = "Fetching “\(playlist.name)”… (\(loaded.count) tracks)" }
-                // One unreadable playlist (e.g. Spotify restricting playlists
-                // you don't own) shouldn't sink the whole library load.
-                if let items = try? await playlistTracks(id: playlist.id) {
-                    loaded += items
-                }
-            }
+            async let liked = likedSongs()
+            let fromPlaylists = await allPlaylistTracks(quiet: quiet)
+            loaded = try await liked + fromPlaylists
         }
 
         // Dedup by track id, preserving order.
@@ -134,20 +128,67 @@ final class LibraryStore {
         return items.compactMap { LibraryTrack($0.track) }
     }
 
+    /// Playlists fetched at once. Kept low: Spotify bans apps that burst.
+    private static let maxConcurrentPlaylists = 4
+    /// Whether this account's Spotify still answers the old `/tracks` route
+    /// only, so later playlists skip the `/items` attempt.
+    private var useLegacyPlaylistRoute = false
+
+    /// Every playlist's tracks, a few playlists at a time, in playlist order.
+    /// Unreadable playlists (e.g. ones Spotify won't share) are skipped.
+    private func allPlaylistTracks(quiet: Bool) async -> [LibraryTrack] {
+        let lists = playlists
+        var results = [[LibraryTrack]?](repeating: nil, count: lists.count)
+        var count = 0, finished = 0
+        await withTaskGroup(of: (Int, [LibraryTrack]?).self) { group in
+            var next = 0
+            func addNext() {
+                // Stop starting new ones once there's plenty.
+                guard next < lists.count, count < AppConfig.maxTracks else { return }
+                let index = next, id = lists[index].id
+                group.addTask { (index, try? await self.playlistTracks(id: id)) }
+                next += 1
+            }
+            for _ in 0..<Self.maxConcurrentPlaylists { addNext() }
+            while let (index, tracks) = await group.next() {
+                results[index] = tracks
+                count += tracks?.count ?? 0
+                finished += 1
+                if !quiet { loadStatus = "Reading your playlists… \(finished) of \(lists.count)" }
+                addNext()
+            }
+        }
+        return results.compactMap { $0 }.flatMap { $0 }
+    }
+
     private func playlistTracks(id: String) async throws -> [LibraryTrack] {
         // Feb 2026: `/playlists/{id}/tracks` was replaced by `/items`. Try the
-        // new route first, then fall back for older API behaviour.
+        // new route first, then fall back for older API behaviour. Playlist
+        // pages hold up to 100 items (liked songs only 50).
         let items: [PlaylistTrackItem]
-        do {
+        if useLegacyPlaylistRoute {
             items = try await api.allPages(
-                from: SpotifyAPI.endpoint("playlists/\(id)/items", query: ["limit": "50"]),
+                from: SpotifyAPI.endpoint("playlists/\(id)/tracks", query: ["limit": "100"]),
                 maxItems: AppConfig.maxTracks
             )
-        } catch SpotifyAPI.APIError.http(let code, _) where code == 403 || code == 404 {
-            items = try await api.allPages(
-                from: SpotifyAPI.endpoint("playlists/\(id)/tracks", query: ["limit": "50"]),
-                maxItems: AppConfig.maxTracks
-            )
+        } else {
+            do {
+                items = try await api.allPages(
+                    from: SpotifyAPI.endpoint("playlists/\(id)/items", query: ["limit": "100"]),
+                    maxItems: AppConfig.maxTracks
+                )
+            } catch SpotifyAPI.APIError.http(let code, _) where code == 404 {
+                items = try await api.allPages(
+                    from: SpotifyAPI.endpoint("playlists/\(id)/tracks", query: ["limit": "100"]),
+                    maxItems: AppConfig.maxTracks
+                )
+                useLegacyPlaylistRoute = true
+            } catch SpotifyAPI.APIError.http(let code, _) where code == 403 {
+                items = try await api.allPages(
+                    from: SpotifyAPI.endpoint("playlists/\(id)/tracks", query: ["limit": "100"]),
+                    maxItems: AppConfig.maxTracks
+                )
+            }
         }
         return items.compactMap { item in
             item.isLocal == true ? nil : LibraryTrack(item.track)

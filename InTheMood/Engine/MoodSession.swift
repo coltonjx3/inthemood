@@ -108,6 +108,7 @@ final class MoodSession {
     private(set) var analyzedCount = 0
     private(set) var totalCount = 0
     private(set) var isPreparing = false
+    @ObservationIgnored private var prepareGeneration = 0
     var prepareError: String?
 
     /// Bumped each time a new track is started — drives the "drop" animation.
@@ -425,21 +426,52 @@ final class MoodSession {
     }
 
     /// Fetches/caches audio features for the tracks and builds the scored pool.
+    /// The pool fills in as features arrive, so songs can play before the
+    /// whole library is read.
     func prepare(tracks: [LibraryTrack]) async {
+        prepareGeneration += 1
+        let generation = prepareGeneration
         isPreparing = true
         prepareError = nil
-        defer { isPreparing = false }
+        defer { if generation == prepareGeneration { isPreparing = false } }
 
         totalCount = tracks.count
+        var lastBuild = Date.distantPast
         do {
-            let features = try await services.features(for: tracks)
+            let features = try await services.features(for: tracks) { [weak self] soFar in
+                // Rebuild the pool now and then while the rest is still loading.
+                guard let self, generation == self.prepareGeneration,
+                      soFar.count >= Self.playableCount,
+                      Date().timeIntervalSince(lastBuild) > 3 || self.pool.isEmpty else { return }
+                lastBuild = Date()
+                self.analyzedCount = soFar.count
+                self.pool = VibeEngine.buildPool(tracks: tracks, features: soFar)
+            }
+            guard generation == prepareGeneration else { return }
             analyzedCount = features.count
             pool = VibeEngine.buildPool(tracks: tracks, features: features)
             backfillTask?.cancel(); backfillTask = nil
             backfillCharacter()
         } catch {
+            guard generation == prepareGeneration else { return }
             prepareError = "Couldn't analyze tracks: \(error.localizedDescription)"
-            pool = tracks.map { ScoredTrack(track: $0, vibe: 0.5, tempo: nil) }
+            if pool.isEmpty {
+                pool = tracks.map { ScoredTrack(track: $0, vibe: 0.5, tempo: nil) }
+            }
+        }
+    }
+
+    /// Songs with a known tempo needed before the player opens mid-analysis.
+    static let playableCount = 40
+
+    /// Starts `prepare` on its own (it keeps going after the caller's view
+    /// goes away) and returns once there's enough to play, or it's done.
+    func prepareUntilPlayable(tracks: [LibraryTrack]) async {
+        pool = []
+        isPreparing = true  // before the task runs, so the wait below sees it
+        Task { await prepare(tracks: tracks) }
+        while !Task.isCancelled, isPreparing, pool.isEmpty {
+            try? await Task.sleep(nanoseconds: 250_000_000)
         }
     }
 
