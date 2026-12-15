@@ -483,7 +483,7 @@ extension DesignStyles {
         sourceLabel(c, f)
         number(c, f, font: .system(size: 100, weight: .black), size: 100, color: .white, centered: false, y: 104,
                mood: mood, glow: .black.opacity(0.9), glowRadius: 12, scale: 1 + 0.05 * pulse * (0.4 + 0.6 * inten), tracking: -0.03)
-        hint(c, f, text: pad == nil ? "Press and hold, then slide up or down" : "Press and hold, then slide any way")
+        hint(c, f, text: pad == nil ? "Press and hold, then slide up or down" : "Hold where you want the mood, then let go")
         track(c, f, titleFont: .system(size: 24, weight: .black), shadow: true)
     }
 

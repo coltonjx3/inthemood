@@ -145,6 +145,7 @@ final class DesignState {
     var fx = 201.0, fy = 437.0, pfx = 201.0, pfy = 437.0, fvx = 0.0, fvy = 0.0
     var trail: [TrailPoint] = []
     var dragging = false
+    var dragStart = Date.distantPast
     var demoFinger = false
     var t0 = 0.5, y0 = 0.0
     /// Dot Grid pad: where the sideways drag started, the brightness then,

@@ -57,8 +57,28 @@ final class MoodSession {
         return cells
     }
 
+    /// Where you let go on the Dot Grid; it stays put (and later songs come
+    /// from there) until you steer again, pick another way, or play
+    /// something else in Spotify.
+    @ObservationIgnored private(set) var padDrop: (Double, Double)? = {
+        guard let a = UserDefaults.standard.array(forKey: "padDrop") as? [Double], a.count == 2 else { return nil }
+        return (a[0], a[1])
+    }() {
+        didSet {
+            if let d = padDrop { UserDefaults.standard.set([d.0, d.1], forKey: "padDrop") }
+            else { UserDefaults.standard.removeObject(forKey: "padDrop") }
+        }
+    }
+    /// The song this app last started.
+    @ObservationIgnored private(set) var lastPickedID: String? = UserDefaults.standard.string(forKey: "lastPickedID") {
+        didSet { UserDefaults.standard.set(lastPickedID, forKey: "lastPickedID") }
+    }
+
+    func forgetPadDrop() { padDrop = nil }
+
     /// Release on the Dot Grid: play the song nearest the pad target.
     func playNextOnPad() async {
+        padDrop = (intensityRank(sliderValue), brightnessTarget)
         let ti = intensityRank(sliderValue), tb = brightnessTarget
         guard let pick = VibeEngine.shufflePick(pool, distance: { t in
             self.padPoint(for: t).map { hypot(VibeEngine.axisDistance($0.0, target: ti),
@@ -103,7 +123,8 @@ final class MoodSession {
     init(services: ServiceSession) {
         self.services = services
         services.onTrackEnded = { [weak self] in
-            Task { await self?.playNext() }
+            // Keep going from the same spot: the pad's, if that's where it came from.
+            Task { if self?.padDrop != nil { await self?.playNextOnPad() } else { await self?.playNext() } }
         }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-pickTest") { Task { await offlinePickTest() } }
@@ -163,6 +184,12 @@ final class MoodSession {
     /// Where a slider value sits within your library, 0...1 (percentile of
     /// track intensities), so the scene map spreads over your own music.
     func intensityRank(_ v: Double) -> Double { Self.rank(v, in: sortedVibes) ?? v }
+
+    /// The slider value at a given intensity rank (the inverse of `intensityRank`).
+    func sliderValue(atRank r: Double) -> Double {
+        guard sortedVibes.count >= 5 else { return r }
+        return sortedVibes[min(sortedVibes.count - 1, max(0, Int(r * Double(sortedVibes.count))))]
+    }
 
     /// The playing song's place on the vibe map: intensity rank and
     /// character rank (nil when its traits aren't known yet).
@@ -409,6 +436,7 @@ final class MoodSession {
 
     /// Picks and immediately plays the next track for the current slider value.
     func playNext() async {
+        padDrop = nil
         let target = intensityRank(sliderValue)
         guard let pick = VibeEngine.shufflePick(pool, distance: { t in
             VibeEngine.axisDistance(self.intensityRank(t.vibe), target: target)
@@ -428,6 +456,7 @@ final class MoodSession {
     }
 
     private func play(_ pick: ScoredTrack) async {
+        lastPickedID = pick.track.id
         recentlyPlayed.append(pick.track.id)
         let limit = VibeEngine.recencyLimit(poolSize: pool.count)
         if recentlyPlayed.count > limit {

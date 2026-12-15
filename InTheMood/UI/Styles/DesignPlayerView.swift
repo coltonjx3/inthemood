@@ -141,11 +141,14 @@ struct DesignPlayerView: View {
                            playing: playing)
         if style == .bigType { frame.bigType = BigTypeCache.shared.assets(v: v) }
         if style == .dotGrid {
-            // The pad: while holding it follows the target; otherwise it sits
-            // on the playing song's own spot.
+            // The pad: while holding it follows the target. After you let go
+            // it stays where you dropped it; if a song started some other way
+            // (e.g. in Spotify), it sits on that song's own spot.
             let holding = isDragging || state.demoFinger
-            let song = mood.padPoint(forTrackID: mood.nowPlaying?.id)
-            if !holding, let song { mood.brightnessTarget = song.1 }
+            if let id = mood.nowPlaying?.id, id != mood.lastPickedID, mood.padDrop != nil { mood.forgetPadDrop() }
+            let ownSpot = mood.padPoint(forTrackID: mood.nowPlaying?.id)
+            let song = holding ? ownSpot : mood.padDrop ?? ownSpot
+            if !holding, mood.padDrop == nil, let ownSpot { mood.brightnessTarget = ownSpot.1 }
             let target = holding || song == nil ? (mood.intensityRank(v), mood.brightnessTarget) : song!
             var shown = state.padShown ?? target
             let k: Double = reduceMotion ? 1 : min(1, (holding ? 14.0 : 4.0) / 60)
@@ -189,6 +192,7 @@ struct DesignPlayerView: View {
                     .onChanged { g in
                         if !state.dragging {
                             state.dragging = true
+                            state.dragStart = Date()
                             isDragging = true
                             state.t0 = mood.sliderValue
                             state.y0 = g.startLocation.y
@@ -204,10 +208,17 @@ struct DesignPlayerView: View {
                         let t: Double = meter
                             ? 1 - (g.location.y / sy - L.meterTop) / L.meterHeight
                             : state.t0 + (state.y0 - g.location.y) / (dragTravel * sy)
-                        mood.sliderValue = clamp01(t)
                         if style == .dotGrid {
-                            // Sideways: dark ↔ bright, across about ¾ of the screen.
-                            mood.brightnessTarget = clamp01(state.b0 + (g.location.x - state.x0) / (L.w * 0.75 * sx))
+                            // The pad is absolute: the spot under your finger is the target
+                            // (up = intense, right = bright), clamped to the grid.
+                            let d = DesignStyles.dotGridDims(L)
+                            let top = d.gy + Double(d.r0) * 34, h = Double(d.r1 - d.r0) * 34, w = Double(d.cols - 1) * 34
+                            let b = clamp01((g.location.x / sx - d.gx) / w)
+                            let i = clamp01(1 - (g.location.y / sy - top) / h)
+                            mood.brightnessTarget = b
+                            mood.sliderValue = mood.sliderValue(atRank: i)
+                        } else {
+                            mood.sliderValue = clamp01(t)
                         }
                         state.fx = g.location.x / sx
                         state.fy = g.location.y / sy
@@ -218,10 +229,16 @@ struct DesignPlayerView: View {
                             Haptics.tick(value: mood.sliderValue)
                         }
                     }
-                    .onEnded { _ in
+                    .onEnded { g in
                         state.dragging = false
                         isDragging = false
-                        if style == .dotGrid { Task { await mood.playNextOnPad() } }
+                        if style == .dotGrid {
+                            // A quick tap on the grid does nothing; a hold or a slide drops the dot.
+                            let moved = hypot(g.translation.width, g.translation.height) > 10
+                            if moved || Date().timeIntervalSince(state.dragStart) > 0.35 {
+                                Task { await mood.playNextOnPad() }
+                            }
+                        }
                         else { Task { await mood.playNext() } }
                     }
             )
