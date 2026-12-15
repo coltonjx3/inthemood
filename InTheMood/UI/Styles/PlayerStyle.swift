@@ -18,11 +18,19 @@ enum PlayerStyle: String, CaseIterable, Identifiable {
 
     static let storageKey = "playerStyle"
 
+    /// The styles offered in the menu for now; the others are hidden, not
+    /// removed. A saved hidden style falls back to Simple.
+    static let shown: [PlayerStyle] = [.current, .dotGrid]
+
+    static func saved(_ raw: String) -> PlayerStyle {
+        PlayerStyle(rawValue: raw).flatMap { shown.contains($0) ? $0 : nil } ?? .current
+    }
+
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .current: "Current"
+        case .current: "Simple"
         case .adaptive: "Adaptive"
         case .bigType: "06 Big Type"
         case .levelMeter: "07 Level Meter"
@@ -30,7 +38,7 @@ enum PlayerStyle: String, CaseIterable, Identifiable {
         case .water: "22 Water"
         case .neonTrail: "23 Neon Trail"
         case .harp: "25 Harp"
-        case .dotGrid: "26 Dot Grid"
+        case .dotGrid: "Vibe Grid"
         case .elastic: "27 Elastic"
         case .tunnel: "28 Tunnel"
         case .fireflies: "29 Fireflies"
@@ -56,8 +64,8 @@ struct PlayerMenu: View {
 
     var body: some View {
         Menu {
-            Picker(selection: $styleRaw) {
-                ForEach(PlayerStyle.allCases) { style in
+            Picker(selection: Binding(get: { PlayerStyle.saved(styleRaw).rawValue }, set: { styleRaw = $0 })) {
+                ForEach(PlayerStyle.shown) { style in
                     Text(style.title).tag(style.rawValue)
                 }
             } label: {

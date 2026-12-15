@@ -9,7 +9,7 @@ struct PlayerView: View {
 
     @State private var showSourcePicker = false
 
-    private var style: PlayerStyle { PlayerStyle(rawValue: styleRaw) ?? .current }
+    private var style: PlayerStyle { PlayerStyle.saved(styleRaw) }
 
     var body: some View {
         Group {
