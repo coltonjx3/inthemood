@@ -432,9 +432,33 @@ extension DesignStyles {
         if let pad {
             // Where the playing song sits, and the target while holding.
             if let song = pad.song {
-                let p = spot(song)
-                var ring = Path(); ring.circle(p.0, p.1, 11)
-                c.stroke(ring, Color.white.opacity(0.75), 1.5)
+                var p = spot(song)
+                if pad.holding {
+                    // While steering, just a quiet ring where the song sits.
+                    var ring = Path(); ring.circle(p.0, p.1, 11)
+                    c.stroke(ring, Color.white.opacity(0.75), 1.5)
+                } else {
+                    // At rest: a little firefly. It bobs on musical time,
+                    // breathes on each beat, sends out a ripple every bar,
+                    // and a tiny moon circles it. No filters, just a few
+                    // fills, so it's cheap.
+                    let live = f.playing ? 1.0 : 0.35
+                    p.0 += sin(s.mt * 0.9) * 3 * live; p.1 += cos(s.mt * 0.7) * 2.5 * live
+                    let bar = fract(s.beat / 4)
+                    var ripple = Path(); ripple.circle(p.0, p.1, 10 + 34 * bar)
+                    c.stroke(ripple, rgb(acc, 0.55 * (1 - bar) * (1 - bar) * live), 1.5)
+                    var halo = Path(); halo.circle(p.0, p.1, 15 + 5 * pulse)
+                    c.fill(halo, rgb(acc, 0.18 + 0.2 * pulse))
+                    var mid = Path(); mid.circle(p.0, p.1, 9 + 2.5 * pulse)
+                    c.fill(mid, rgb(acc, 0.55))
+                    var core = Path(); core.circle(p.0, p.1, 4.5 + 2 * pulse)
+                    c.fill(core, .white)
+                    let a = s.mt * 2.2, orbit = 19 + 3 * pulse
+                    var moon = Path(); moon.circle(p.0 + cos(a) * orbit, p.1 + sin(a) * orbit * 0.8, 2.2)
+                    c.fill(moon, Color.white.opacity(0.85))
+                    var moon2 = Path(); moon2.circle(p.0 + cos(a * 0.6 + 2.4) * (orbit + 7), p.1 + sin(a * 0.6 + 2.4) * (orbit + 7) * 0.8, 1.4)
+                    c.fill(moon2, rgb(acc, 0.8))
+                }
             }
             if pad.holding {
                 let p = spot(pad.point)
