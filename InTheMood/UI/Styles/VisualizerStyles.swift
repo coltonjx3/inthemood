@@ -495,16 +495,41 @@ extension DesignStyles {
                 var ring = Path(); ring.circle(p.0, p.1, 20 + 4 * pulse)
                 c.stroke(ring, rgb(acc), 2.5)
             }
-            // Corner words show while holding.
+            // While holding, the corners and edges name what each direction
+            // means. They pop in with a little overshoot, and the ones you're
+            // heading toward grow and brighten while the others shrink back.
             if f.chrome && s.press > 0.02 {
-                var w = c; w.opacity = s.press
-                let font = Font.system(size: 11, weight: .bold)
-                func word(_ t: String, _ x: Double, _ y: Double, _ a: UnitPoint) {
-                    w.text(Text(t).font(font).tracking(2.4).foregroundStyle(.white.opacity(0.85)), x, y, anchor: a)
+                let pop = s.press >= 0.99 ? 1 : 0.55 + 0.45 * s.press + 0.35 * sin(s.press * .pi)
+                let (pi, pb) = pad.point
+                func label(_ t: String, _ x: Double, _ y: Double, _ a: UnitPoint, near: Double, size: Double, pill: Bool) {
+                    let k = near * near
+                    var l = c
+                    l.opacity = s.press * (0.4 + 0.6 * k)
+                    let scale = pop * (pill ? 0.8 + 0.6 * k : 0.85 + 0.4 * k)
+                    l.translateBy(x: x, y: y); l.scaleBy(x: scale, y: scale)
+                    let text = Text(t).font(.system(size: size, weight: .heavy)).tracking(size * 0.16).foregroundStyle(.white)
+                    let r = l.resolve(text), sz = r.measure(in: CGSize(width: 400, height: 100))
+                    let ox = -a.x * (sz.width + 16), oy = -a.y * (sz.height + 8)
+                    if pill {
+                        let box = CGRect(x: ox, y: oy, width: sz.width + 16, height: sz.height + 8)
+                        l.fill(Path(roundedRect: box, cornerRadius: box.height / 2), rgb(acc, 0.22 + 0.4 * k))
+                        l.stroke(Path(roundedRect: box, cornerRadius: box.height / 2), rgb(acc, 0.5 + 0.5 * k), 1.2)
+                    }
+                    l.draw(r, at: CGPoint(x: ox + 8, y: oy + 4), anchor: .topLeading)
                 }
-                let top = top0 - 26, bottom = top0 + span.h + 26
-                word("HEAVY", gx - 6, top, .topLeading); word("EUPHORIC", gx + span.w + 6, top, .topTrailing)
-                word("MOODY", gx - 6, bottom, .bottomLeading); word("SUNNY", gx + span.w + 6, bottom, .bottomTrailing)
+                func corner(_ ci: Double, _ cb: Double) -> Double {
+                    max(0, 1 - hypot(pi - ci, pb - cb) / 1.1)
+                }
+                let top = top0 - 30, bottom = top0 + span.h + 30, midY = top0 + span.h / 2
+                label("HEAVY", gx - 8, top, .topLeading, near: corner(1, 0), size: 12, pill: true)
+                label("EUPHORIC", gx + span.w + 8, top, .topTrailing, near: corner(1, 1), size: 12, pill: true)
+                label("MOODY", gx - 8, bottom, .bottomLeading, near: corner(0, 0), size: 12, pill: true)
+                label("SUNNY", gx + span.w + 8, bottom, .bottomTrailing, near: corner(0, 1), size: 12, pill: true)
+                // The two axes, at the middle of each edge.
+                label("▲ INTENSE", L.cx, top, UnitPoint(x: 0.5, y: 0), near: pi, size: 10, pill: false)
+                label("▼ CALM", L.cx, bottom, UnitPoint(x: 0.5, y: 1), near: 1 - pi, size: 10, pill: false)
+                label("◀ DARK", gx - 8, midY, UnitPoint(x: 0, y: 0.5), near: 1 - pb, size: 10, pill: false)
+                label("BRIGHT ▶", gx + span.w + 8, midY, UnitPoint(x: 1, y: 0.5), near: pb, size: 10, pill: false)
             }
         }
         fingerRing(c, f)
