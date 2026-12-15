@@ -357,7 +357,11 @@ extension DesignStyles {
         let cols = Int((L.w - 62) / 34) + 1, rows = Int((L.h - (L.legacy ? 194 : 120)) / 34) + 1
         let gx = (L.w - Double(cols - 1) * 34) / 2, gy = (L.h - Double(rows - 1) * 34) / 2
         // The pad uses the rows between the headline and the hint.
-        let r0 = max(0, Int(ceil((250 - gy) / 34))), r1 = min(rows - 1, Int(floor((L.hintY - 30 - gy) / 34)))
+        // On a phone that's under the headline and above the hint; on the
+        // unfolded Duo and other wide shapes the headline sits in the middle,
+        // so the pad runs from just under the top row to just above the bottom.
+        let topY = L.legacy ? 250 : L.topRow + 56, bottomY = L.legacy ? L.hintY - 30 : L.bottom - 40
+        let r0 = max(0, Int(ceil((topY - gy) / 34))), r1 = min(rows - 1, Int(floor((bottomY - gy) / 34)))
         return (cols, rows, gx, gy, r0, max(r0 + 1, r1))
     }
 
