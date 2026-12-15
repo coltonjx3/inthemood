@@ -28,6 +28,10 @@ final class MoodSession {
 
     /// The pad's sideways target, 0 dark … 1 bright (rank in your library).
     @ObservationIgnored var brightnessTarget = 0.5
+    /// The pad's intensity (0 = bottom row, 1 = top row), set directly by the
+    /// finger so the whole height is reachable even when many songs tie.
+    @ObservationIgnored var padIntensity: Double?
+    var padIntensityTarget: Double { padIntensity ?? padDrop?.0 ?? intensityRank(sliderValue) }
 
     /// A song's spot on the pad: (intensity rank, brightness rank).
     func padPoint(for t: ScoredTrack) -> (Double, Double)? {
@@ -74,12 +78,12 @@ final class MoodSession {
         didSet { UserDefaults.standard.set(lastPickedID, forKey: "lastPickedID") }
     }
 
-    func forgetPadDrop() { padDrop = nil }
+    func forgetPadDrop() { padDrop = nil; padIntensity = nil }
 
     /// Release on the Dot Grid: play the song nearest the pad target.
     func playNextOnPad() async {
-        padDrop = (intensityRank(sliderValue), brightnessTarget)
-        let ti = intensityRank(sliderValue), tb = brightnessTarget
+        padDrop = (padIntensityTarget, brightnessTarget)
+        let ti = padIntensityTarget, tb = brightnessTarget
         guard let pick = VibeEngine.shufflePick(pool, distance: { t in
             self.padPoint(for: t).map { hypot(VibeEngine.axisDistance($0.0, target: ti),
                                               VibeEngine.axisDistance($0.1, target: tb)) }
@@ -89,7 +93,7 @@ final class MoodSession {
         #if DEBUG
         if let p = padPoint(for: pick) {
             NSLog("%@", String(format: "PAD target int %.2f bright %.2f → %@ — %@ (int %.2f bright %.2f, valence %.2f dance %.2f)",
-                               intensityRank(sliderValue), brightnessTarget, pick.track.name, pick.track.artist, p.0, p.1,
+                               ti, brightnessTarget, pick.track.name, pick.track.artist, p.0, p.1,
                                pick.features?.valence ?? -1, pick.features?.danceability ?? -1))
         }
         #endif
@@ -269,9 +273,14 @@ final class MoodSession {
 
     private static func rank(_ x: Double, in sorted: [Double]) -> Double? {
         guard sorted.count >= 5 else { return nil }
-        var lo = 0, hi = sorted.count
-        while lo < hi { let m = (lo + hi) / 2; if sorted[m] < x { lo = m + 1 } else { hi = m } }
-        return Double(lo) / Double(sorted.count)
+        // 0 for the lowest, 1 for the highest; ties share the middle of their run.
+        func bound(_ upper: Bool) -> Int {
+            var lo = 0, hi = sorted.count
+            while lo < hi { let m = (lo + hi) / 2; if upper ? sorted[m] <= x : sorted[m] < x { lo = m + 1 } else { hi = m } }
+            return lo
+        }
+        let a = bound(false), b = max(a, bound(true) - 1)
+        return min(1, max(0, Double(a + b) / 2 / Double(sorted.count - 1)))
     }
 
     /// Fetch the character traits (acousticness, valence, instrumentalness)
@@ -436,7 +445,7 @@ final class MoodSession {
 
     /// Picks and immediately plays the next track for the current slider value.
     func playNext() async {
-        padDrop = nil
+        padDrop = nil; padIntensity = nil
         let target = intensityRank(sliderValue)
         guard let pick = VibeEngine.shufflePick(pool, distance: { t in
             VibeEngine.axisDistance(self.intensityRank(t.vibe), target: target)

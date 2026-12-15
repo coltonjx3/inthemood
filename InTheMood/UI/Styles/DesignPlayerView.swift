@@ -149,7 +149,7 @@ struct DesignPlayerView: View {
             let ownSpot = mood.padPoint(forTrackID: mood.nowPlaying?.id)
             let song = holding ? ownSpot : mood.padDrop ?? ownSpot
             if !holding, mood.padDrop == nil, let ownSpot { mood.brightnessTarget = ownSpot.1 }
-            let target = holding || song == nil ? (mood.intensityRank(v), mood.brightnessTarget) : song!
+            let target = holding || song == nil ? (mood.padIntensityTarget, mood.brightnessTarget) : song!
             var shown = state.padShown ?? target
             let k: Double = reduceMotion ? 1 : min(1, (holding ? 14.0 : 4.0) / 60)
             shown.0 += (target.0 - shown.0) * k; shown.1 += (target.1 - shown.1) * k
@@ -216,6 +216,7 @@ struct DesignPlayerView: View {
                             let b = clamp01((g.location.x / sx - d.gx) / w)
                             let i = clamp01(1 - (g.location.y / sy - top) / h)
                             mood.brightnessTarget = b
+                            mood.padIntensity = i
                             mood.sliderValue = mood.sliderValue(atRank: i)
                         } else {
                             mood.sliderValue = clamp01(t)

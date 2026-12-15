@@ -421,10 +421,14 @@ extension DesignStyles {
                 let gg = exp(-(d * d) / 6000) * focusK
                 let lib = (j >= r0 && j <= r1) ? pad?.density[(j - r0) * cols + i] ?? 0 : 0
                 var r = 2 + 3.6 * wave + 4.5 * gg + 1.3 * lib
-                x += dx / d * 22 * gg * s.press; y += dy / d * 22 * gg * s.press
+                // The finger parts the dots around it, and they swell, as in the original grid.
+                let px = x - s.fx, py = y - s.fy, pd = max(hypot(px, py), 1)
+                let push = exp(-(pd * pd) / 9800) * s.press
+                x += px / pd * 30 * push; y += py / pd * 30 * push; r += 2 * push
                 if let lag {
+                    // A wake behind a moving finger, in any direction.
                     let lx = x - lag.x, ly = y - lag.y, ld = max(hypot(lx, ly), 1)
-                    let lg = exp(-(ld * ld) / 5000) * s.press * min(1, abs(s.fvy) / 300)
+                    let lg = exp(-(ld * ld) / 5000) * s.press * min(1, hypot(s.fvx, s.fvy) / 300)
                     x += lx / ld * 12 * lg; y += ly / ld * 12 * lg; r += 1.5 * lg
                 }
                 var glow = 0.0
