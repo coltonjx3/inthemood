@@ -351,48 +351,113 @@ extension DesignStyles {
 
     // MARK: 26 Dot Grid
 
+    /// The Dot Grid's layout: a centred grid at a fixed pitch, 11 × 21 on a
+    /// phone, more columns on a wide screen.
+    static func dotGridDims(_ L: DesignLayout) -> (cols: Int, rows: Int, gx: Double, gy: Double, r0: Int, r1: Int) {
+        let cols = Int((L.w - 62) / 34) + 1, rows = Int((L.h - (L.legacy ? 194 : 120)) / 34) + 1
+        let gx = (L.w - Double(cols - 1) * 34) / 2, gy = (L.h - Double(rows - 1) * 34) / 2
+        // The pad uses the rows between the headline and the hint.
+        let r0 = max(0, Int(ceil((250 - gy) / 34))), r1 = min(rows - 1, Int(floor((L.hintY - 30 - gy) / 34)))
+        return (cols, rows, gx, gy, r0, max(r0 + 1, r1))
+    }
+
+    /// The headline for a pad spot: intensity (rows) × dark ↔ bright (columns).
+    static func padWord(_ p: (Double, Double)) -> String {
+        let words = [["Heavy", "Driving", "Euphoric"],
+                     ["Brooding", "Steady", "Groovy"],
+                     ["Moody", "Dreamy", "Sunny"]]
+        let row = p.0 > 0.66 ? 0 : p.0 > 0.33 ? 1 : 2
+        let col = p.1 < 0.33 ? 0 : p.1 < 0.66 ? 1 : 2
+        return words[row][col]
+    }
+
     static func dotGrid(_ g: inout GraphicsContext, _ f: DesignFrame) {
         let s = f.s, v = f.v, inten = f.inten, pulse = f.pulse, dropK = f.dropK
         let BG: [RGB] = [(10, 22, 36), (26, 22, 12), (40, 8, 10)]
         let AC: [RGB] = [(140, 232, 204), (255, 220, 120), (255, 96, 96)]
-        let mood = v < 0.2 ? "Calm" : v < 0.45 ? "Steady" : v < 0.7 ? "Pulsing" : v < 0.9 ? "Racing" : "Maxed"
+        let pad = f.pad
+        let mood = pad.map { padWord($0.point) }
+            ?? (v < 0.2 ? "Calm" : v < 0.45 ? "Steady" : v < 0.7 ? "Pulsing" : v < 0.9 ? "Racing" : "Maxed")
         let tw = Double.pi * 2
         let lag = s.trail.count > 8 ? s.trail[s.trail.count - 8] : nil
 
+        // Colour: heat with intensity; hue leans violet on the dark side, gold on the bright.
+        func mix(_ a: RGB, _ b: RGB, _ t: Double) -> RGB {
+            (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
+        }
+        func stop(_ stops: [RGB], _ x: Double) -> RGB {
+            let t = min(max(x, 0), 1) * Double(stops.count - 1), k = min(Int(t), stops.count - 2)
+            return mix(stops[k], stops[k + 1], t - Double(k))
+        }
+        let b = pad?.point.1 ?? 0.5
+        let lean: RGB = b < 0.5 ? mix((150, 112, 255), (255, 255, 255), b * 2) : mix((255, 255, 255), (255, 200, 80), (b - 0.5) * 2)
+        let acc = mix(stop(AC, v), mix(stop(AC, v), lean, 1), 0.45 * abs(b - 0.5) * 2)
+        let bg = mix(stop(BG, v), b < 0.5 ? (24, 12, 44) : (40, 30, 8), 0.5 * abs(b - 0.5) * 2)
+
         let L = f.L, mx = L.cx, my = L.h / 2
-        g.radialBackground(L, center: CGPoint(x: mx, y: my), inner: col(BG, v), outer: hex(0x040507), at: 0.94)
+        g.radialBackground(L, center: CGPoint(x: mx, y: my), inner: rgb(bg), outer: hex(0x040507), at: 0.94)
         var c = g
         shake(&c, f)
-        // A centred grid at a fixed pitch: 11 × 21 on a phone, more columns on a wide screen.
-        let cols = Int((L.w - 62) / 34) + 1, rows = Int((L.h - (L.legacy ? 194 : 120)) / 34) + 1
-        let gx = (L.w - Double(cols - 1) * 34) / 2, gy = (L.h - Double(rows - 1) * 34) / 2
-        var D = [Path(), Path(), Path()]
+        let (cols, rows, gx, gy, r0, r1) = dotGridDims(L)
+        let span = (w: Double(cols - 1) * 34, h: Double(r1 - r0) * 34), top0 = gy + Double(r0) * 34
+        func spot(_ p: (Double, Double)) -> (Double, Double) { (gx + p.1 * span.w, top0 + (1 - p.0) * span.h) }
+        // Dots swell round the pad's target (strongly while holding), else the finger.
+        let focus = pad.map { spot($0.point) } ?? (s.fx, s.fy)
+        let focusK = pad == nil ? s.press : 0.3 + 0.7 * s.press
+        var D = [Path(), Path(), Path(), Path()]
         for j in 0..<rows {
             for i in 0..<cols {
                 var x = gx + Double(i) * 34, y = gy + Double(j) * 34
                 let dc = hypot(x - mx, y - my)
                 let wave = pow(max(0, sin(dc * 0.03 - s.beat * tw)), 3) * (0.35 + 0.65 * inten)
                     + (1 - dropK) * max(0, 1 - abs(dc - dropK * 520) / 60)
-                let dx = x - s.fx, dy = y - s.fy, d = max(hypot(dx, dy), 1)
-                let gg = exp(-(d * d) / 9800) * s.press
-                var r = 2 + 3.6 * wave + 4.5 * gg
-                x += dx / d * 30 * gg; y += dy / d * 30 * gg
+                let dx = x - focus.0, dy = y - focus.1, d = max(hypot(dx, dy), 1)
+                let gg = exp(-(d * d) / 6000) * focusK
+                let lib = (j >= r0 && j <= r1) ? pad?.density[(j - r0) * cols + i] ?? 0 : 0
+                var r = 2 + 3.6 * wave + 4.5 * gg + 1.3 * lib
+                x += dx / d * 22 * gg * s.press; y += dy / d * 22 * gg * s.press
                 if let lag {
                     let lx = x - lag.x, ly = y - lag.y, ld = max(hypot(lx, ly), 1)
                     let lg = exp(-(ld * ld) / 5000) * s.press * min(1, abs(s.fvy) / 300)
                     x += lx / ld * 12 * lg; y += ly / ld * 12 * lg; r += 1.5 * lg
                 }
-                D[gg > 0.45 ? 2 : (wave > 0.45 || gg > 0.12) ? 1 : 0].circle(x, y, r)
+                let tier = gg > 0.45 ? 3 : (wave > 0.45 || gg > 0.12) ? 2 : lib > 0.35 ? 1 : 0
+                D[tier].circle(x, y, r)
             }
         }
-        c.fill(D[0], col(AC, v, 0.42))
-        c.fill(D[1], col(AC, v))
-        c.fill(D[2], .white)
+        c.fill(D[0], rgb(acc, 0.3))
+        c.fill(D[1], rgb(acc, 0.6))
+        c.fill(D[2], rgb(acc))
+        c.fill(D[3], .white)
+        if let pad {
+            // Where the playing song sits, and the target while holding.
+            if let song = pad.song {
+                let p = spot(song)
+                var ring = Path(); ring.circle(p.0, p.1, 11)
+                c.stroke(ring, Color.white.opacity(0.75), 1.5)
+            }
+            if pad.holding {
+                let p = spot(pad.point)
+                var ring = Path(); ring.circle(p.0, p.1, 20 + 4 * pulse)
+                c.stroke(ring, rgb(acc), 2.5)
+            }
+            // Corner words show while holding.
+            if f.chrome && s.press > 0.02 {
+                var w = c; w.opacity = s.press
+                let font = Font.system(size: 11, weight: .bold)
+                func word(_ t: String, _ x: Double, _ y: Double, _ a: UnitPoint) {
+                    w.text(Text(t).font(font).tracking(2.4).foregroundStyle(.white.opacity(0.85)), x, y, anchor: a)
+                }
+                let top = top0 - 26, bottom = top0 + span.h + 26
+                word("HEAVY", gx - 6, top, .topLeading); word("EUPHORIC", gx + span.w + 6, top, .topTrailing)
+                word("MOODY", gx - 6, bottom, .bottomLeading); word("SUNNY", gx + span.w + 6, bottom, .bottomTrailing)
+            }
+        }
         fingerRing(c, f)
         sourceLabel(c, f)
         number(c, f, font: .system(size: 100, weight: .black), size: 100, color: .white, centered: false, y: 104,
                mood: mood, glow: .black.opacity(0.9), glowRadius: 12, scale: 1 + 0.05 * pulse * (0.4 + 0.6 * inten), tracking: -0.03)
-        hint(c, f)
+        hint(c, f, text: pad == nil ? "Press and hold, then slide up or down" : "Press and hold, then slide any way")
         track(c, f, titleFont: .system(size: 24, weight: .black), shadow: true)
     }
 

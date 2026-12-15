@@ -90,28 +90,54 @@ enum VibeEngine {
     /// Picks the next track for the target tempo: nearest matches win, with a
     /// little randomness among the top 5 so repeats of the same slider value
     /// don't loop one song.
-    static func pickNext(target: Double, pool: [ScoredTrack], recentlyPlayed: [String]) -> ScoredTrack? {
-        guard !pool.isEmpty else { return nil }
+    /// Distance along one axis (ranks 0...1). Near the ends the target
+    /// becomes a band: "maxed out" means anywhere in your top 9%.
+    static func axisDistance(_ r: Double, target: Double) -> Double {
+        if target >= 0.92 { return max(0, 0.91 - r) }
+        if target <= 0.08 { return max(0, r - 0.09) }
+        return abs(r - target)
+    }
 
-        let recent = Set(recentlyPlayed)
+    /// The shared shuffle: from songs not played recently, take a band of
+    /// close matches (the nearest 30, or everything within 0.05, whichever is
+    /// more) and pick at random, leaning mildly toward closer ones. Avoids
+    /// the same artist back to back when there's a choice.
+    static func shufflePick(_ pool: [ScoredTrack], distance: (ScoredTrack) -> Double?,
+                            played: [String], avoidArtist: String?) -> ScoredTrack? {
+        let recent = Set(played)
         var candidates = pool.filter { !recent.contains($0.track.id) }
-        if candidates.isEmpty { candidates = pool }
-
-        let top = candidates
-            .sorted { abs($0.vibe - target) < abs($1.vibe - target) }
-            .prefix(5)
-        let weights = top.map { 1.0 / (abs($0.vibe - target) + 0.02) }
-
-        var roll = Double.random(in: 0..<weights.reduce(0, +))
-        for (candidate, weight) in zip(top, weights) {
-            roll -= weight
-            if roll <= 0 { return candidate }
+        if candidates.count < 10 {
+            // Nearly everything has played: forget the oldest half and go again.
+            let keep = Set(played.suffix(played.count / 2))
+            candidates = pool.filter { !keep.contains($0.track.id) }
         }
-        return top.last
+        if candidates.isEmpty { candidates = pool }
+        var scored = candidates.compactMap { t in distance(t).map { (t, $0) } }.sorted { $0.1 < $1.1 }
+        guard !scored.isEmpty else { return nil }
+        if let avoidArtist, scored.prefix(30).contains(where: { $0.0.track.artist != avoidArtist }) {
+            scored.removeAll { $0.0.track.artist == avoidArtist }
+        }
+        let n = max(30, scored.prefix { $0.1 <= 0.05 }.count)
+        let band = scored.prefix(n)
+        let weights = band.map { 1.0 / ($0.1 + 0.04) }
+        var roll = Double.random(in: 0..<weights.reduce(0, +))
+        for (candidate, weight) in zip(band, weights) {
+            roll -= weight
+            if roll <= 0 { return candidate.0 }
+        }
+        return band.last?.0
+    }
+
+    /// Dark (0) ↔ bright (1), for the Dot Grid's sideways axis: mostly how
+    /// positive the song sounds, a little how danceable. Nil without valence.
+    static func brightness(for f: AudioFeatures) -> Double? {
+        guard let valence = f.valence, valence >= 0 else { return nil }
+        return 0.75 * clamp(valence) + 0.25 * clamp(f.danceability ?? valence)
     }
 
     /// How many recently-played IDs to keep, scaled to pool size.
+    /// How many played songs to keep out of the shuffle: most of the pool.
     static func recencyLimit(poolSize: Int) -> Int {
-        min(25, max(1, poolSize / 3))
+        max(1, min(300, poolSize * 2 / 3))
     }
 }

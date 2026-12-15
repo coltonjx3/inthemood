@@ -140,7 +140,28 @@ struct DesignPlayerView: View {
                            artist: mood.nowPlaying?.artist ?? (mood.isPreparing ? "Reading your library…" : "Your whole library"),
                            playing: playing)
         if style == .bigType { frame.bigType = BigTypeCache.shared.assets(v: v) }
+        if style == .dotGrid {
+            // The pad: while holding it follows the target; otherwise it sits
+            // on the playing song's own spot.
+            let holding = isDragging || state.demoFinger
+            let song = mood.padPoint(forTrackID: mood.nowPlaying?.id)
+            if !holding, let song { mood.brightnessTarget = song.1 }
+            let target = holding || song == nil ? (mood.intensityRank(v), mood.brightnessTarget) : song!
+            var shown = state.padShown ?? target
+            let k: Double = reduceMotion ? 1 : min(1, (holding ? 14.0 : 4.0) / 60)
+            shown.0 += (target.0 - shown.0) * k; shown.1 += (target.1 - shown.1) * k
+            state.padShown = shown
+            let dims = DesignStyles.dotGridDims(L)
+            let padRows = dims.r1 - dims.r0 + 1
+            frame.pad = PadInfo(point: shown, song: song, density: mood.padDensity(cols: dims.cols, rows: padRows),
+                                cols: dims.cols, rows: padRows, holding: holding)
+        }
         return frame
+    }
+
+    /// Skip: another song from the same spot (on the Dot Grid, the same pad spot).
+    private func skip() {
+        Task { if style == .dotGrid { await mood.playNextOnPad() } else { await mood.playNext() } }
     }
 
     /// Canvas text can't line-limit, so keep long titles to about two lines.
@@ -171,6 +192,8 @@ struct DesignPlayerView: View {
                             isDragging = true
                             state.t0 = mood.sliderValue
                             state.y0 = g.startLocation.y
+                            state.x0 = g.startLocation.x
+                            state.b0 = mood.brightnessTarget
                             state.trail.removeAll()
                             state.fx = g.location.x / sx; state.fy = g.location.y / sy
                             state.pfx = state.fx; state.pfy = state.fy
@@ -182,6 +205,10 @@ struct DesignPlayerView: View {
                             ? 1 - (g.location.y / sy - L.meterTop) / L.meterHeight
                             : state.t0 + (state.y0 - g.location.y) / (dragTravel * sy)
                         mood.sliderValue = clamp01(t)
+                        if style == .dotGrid {
+                            // Sideways: dark ↔ bright, across about ¾ of the screen.
+                            mood.brightnessTarget = clamp01(state.b0 + (g.location.x - state.x0) / (L.w * 0.75 * sx))
+                        }
                         state.fx = g.location.x / sx
                         state.fy = g.location.y / sy
                         if reduceMotion { state.peak = mood.sliderValue }
@@ -194,7 +221,8 @@ struct DesignPlayerView: View {
                     .onEnded { _ in
                         state.dragging = false
                         isDragging = false
-                        Task { await mood.playNext() }
+                        if style == .dotGrid { Task { await mood.playNextOnPad() } }
+                        else { Task { await mood.playNext() } }
                     }
             )
             .accessibilityElement()
@@ -243,7 +271,7 @@ struct DesignPlayerView: View {
                         .background(ink)
                 }
                 .accessibilityLabel("Play or pause")
-                Button { Task { await mood.playNext() } } label: {
+                Button { skip() } label: {
                     Text("SKIP")
                         .font(.system(size: 18, weight: .heavy)).tracking(3.6)
                         .foregroundStyle(ink)
@@ -265,7 +293,7 @@ struct DesignPlayerView: View {
                         .background(hex(0xEEF2F6), in: RoundedRectangle(cornerRadius: 8))
                 }
                 .accessibilityLabel(mood.isPlaying ? "Pause" : "Play")
-                Button { Task { await mood.playNext() } } label: {
+                Button { skip() } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(hex(0xEEF2F6))
@@ -289,7 +317,7 @@ struct DesignPlayerView: View {
                         .background(fill, in: Circle())
                 }
                 .accessibilityLabel(mood.isPlaying ? "Pause" : "Play")
-                Button { Task { await mood.playNext() } } label: {
+                Button { skip() } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(ink)

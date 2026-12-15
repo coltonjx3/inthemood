@@ -147,6 +147,10 @@ final class DesignState {
     var dragging = false
     var demoFinger = false
     var t0 = 0.5, y0 = 0.0
+    /// Dot Grid pad: where the sideways drag started, the brightness then,
+    /// and the pad point on screen, easing toward its target.
+    var x0 = 0.0, b0 = 0.5
+    var padShown: (Double, Double)?
     var last: Date?
 
     // 07 Level meter
@@ -412,6 +416,17 @@ final class DesignState {
 }
 
 /// Values every style's draw function gets for one frame.
+struct PadInfo {
+    /// Where the pad points (intensity rank, brightness rank), eased.
+    var point: (Double, Double)
+    /// The playing song's own spot, when known.
+    var song: (Double, Double)?
+    /// How much of the library sits under each dot, row 0 at the top.
+    var density: [Double]
+    var cols: Int, rows: Int
+    var holding: Bool
+}
+
 struct DesignFrame {
     /// The frame's timestamp. Everything else that moves lives in `s`, a
     /// class SwiftUI can't see into: without a value that changes every
@@ -444,6 +459,8 @@ struct DesignFrame {
     let playing: Bool
     /// false when a scene is drawn inside Adaptive (which draws its own labels).
     var chrome = true
+    /// Dot Grid's two-axis pad, when that style is showing.
+    var pad: PadInfo? = nil
     /// 06 only: pre-rendered type (made on the main thread).
     var bigType: BigTypeAssets? = nil
 }

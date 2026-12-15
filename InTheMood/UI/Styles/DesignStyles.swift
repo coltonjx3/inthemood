@@ -43,9 +43,10 @@ enum DesignStyles {
                 .foregroundStyle(ink.opacity(0.8)), f.L.left, f.L.topRow - 2, anchor: .leading)
     }
 
-    static func hint(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white) {
+    static func hint(_ g: GraphicsContext, _ f: DesignFrame, ink: Color = .white,
+                     text: String = "Press and hold, then slide up or down") {
         guard f.chrome else { return }
-        g.text(Text("Press and hold, then slide up or down").font(.system(size: 13))
+        g.text(Text(text).font(.system(size: 13))
                 .foregroundStyle(ink.opacity(0.8)), f.L.cx, f.L.hintY, anchor: .top, opacity: 1 - f.s.grip)
     }
 

@@ -14,11 +14,67 @@ final class MoodSession {
             trackByID = Dictionary(pool.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             sortedVibes = pool.map(\.vibe).sorted()
             sortedCharacters = pool.compactMap(\.character).sorted()
+            sortedBrightness = pool.compactMap { $0.features.flatMap(VibeEngine.brightness(for:)) }.sorted()
+            gridDensity = nil
             sortedMapIntensities = pool.compactMap { $0.features.map(VibeEngine.mapIntensity(for:)) }.sorted()
             if pool.count >= 5 { saveVibePoints() }
         }
     }
     @ObservationIgnored private var sortedMapIntensities: [Double] = []
+    @ObservationIgnored private var sortedBrightness: [Double] = []
+    @ObservationIgnored private var gridDensity: (cols: Int, rows: Int, cells: [Double])?
+
+    // MARK: - Dot Grid pad (intensity × dark/bright)
+
+    /// The pad's sideways target, 0 dark … 1 bright (rank in your library).
+    @ObservationIgnored var brightnessTarget = 0.5
+
+    /// A song's spot on the pad: (intensity rank, brightness rank).
+    func padPoint(for t: ScoredTrack) -> (Double, Double)? {
+        guard let b = t.features.flatMap(VibeEngine.brightness(for:)),
+              let rb = Self.rank(b, in: sortedBrightness) else { return nil }
+        return (intensityRank(t.vibe), rb)
+    }
+
+    func padPoint(forTrackID id: String?) -> (Double, Double)? {
+        guard let id, let t = trackByID[id] else { return nil }
+        return padPoint(for: t)
+    }
+
+    /// How much of your library sits under each dot (0...1), for a grid of
+    /// cols × rows with row 0 at the top (most intense).
+    func padDensity(cols: Int, rows: Int) -> [Double] {
+        if let d = gridDensity, d.cols == cols, d.rows == rows { return d.cells }
+        var cells = [Double](repeating: 0, count: cols * rows)
+        for t in pool {
+            guard let p = padPoint(for: t) else { continue }
+            let c = min(cols - 1, Int(p.1 * Double(cols))), r = min(rows - 1, Int((1 - p.0) * Double(rows)))
+            cells[r * cols + c] += 1
+        }
+        let top = max(cells.max() ?? 1, 1)
+        cells = cells.map { min(1, sqrt($0 / top)) }
+        gridDensity = (cols, rows, cells)
+        return cells
+    }
+
+    /// Release on the Dot Grid: play the song nearest the pad target.
+    func playNextOnPad() async {
+        let ti = intensityRank(sliderValue), tb = brightnessTarget
+        guard let pick = VibeEngine.shufflePick(pool, distance: { t in
+            self.padPoint(for: t).map { hypot(VibeEngine.axisDistance($0.0, target: ti),
+                                              VibeEngine.axisDistance($0.1, target: tb)) }
+        }, played: playedHistory, avoidArtist: nowPlaying?.artist) else {
+            await playNext(); return
+        }
+        #if DEBUG
+        if let p = padPoint(for: pick) {
+            NSLog("%@", String(format: "PAD target int %.2f bright %.2f → %@ — %@ (int %.2f bright %.2f, valence %.2f dance %.2f)",
+                               intensityRank(sliderValue), brightnessTarget, pick.track.name, pick.track.artist, p.0, p.1,
+                               pick.features?.valence ?? -1, pick.features?.danceability ?? -1))
+        }
+        #endif
+        await play(pick)
+    }
     /// Every song's map point, saved so Adaptive is right straight after launch.
     @ObservationIgnored private lazy var savedPoints: [String: [Double]] = Self.loadVibePoints()
     @ObservationIgnored private var trackByID: [String: ScoredTrack] = [:]
@@ -34,7 +90,9 @@ final class MoodSession {
     private(set) var dropCount = 0
 
     private var tempoByID: [String: Double] = [:]
-    private var recentlyPlayed: [String] = []
+    private var recentlyPlayed: [String] = UserDefaults.standard.stringArray(forKey: "playedHistory") ?? [] {
+        didSet { UserDefaults.standard.set(recentlyPlayed, forKey: "playedHistory") }
+    }
     private let services: ServiceSession
 
     #if DEBUG
@@ -47,7 +105,29 @@ final class MoodSession {
         services.onTrackEnded = { [weak self] in
             Task { await self?.playNext() }
         }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-pickTest") { Task { await offlinePickTest() } }
+        #endif
     }
+
+    #if DEBUG
+    /// `-pickTest` without signing in: read the saved library and cached
+    /// traits straight from disk, then run the pick test.
+    private func offlinePickTest() async {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        var tracks: [LibraryTrack] = []
+        for f in files where f.lastPathComponent.hasPrefix("library-") {
+            if let data = try? Data(contentsOf: f), let t = try? JSONDecoder().decode([LibraryTrack].self, from: data) {
+                tracks += t
+            }
+        }
+        let hits = await FeatureCache.shared.lookup(tracks.map(\.featureKey)).hits
+        pool = VibeEngine.buildPool(tracks: tracks, features: hits)
+        NSLog("%@", "PICKTEST offline pool \(pool.count) of \(tracks.count) saved tracks")
+        logPickTest()
+    }
+    #endif
 
     var targetBPM: Int { Int(VibeEngine.bpm(forSlider: sliderValue).rounded()) }
 
@@ -197,11 +277,52 @@ final class MoodSession {
             self?.backfillTask = nil
             #if DEBUG
             self?.logVibeReport()
+            self?.logPickTest()
             #endif
         }
     }
 
     #if DEBUG
+    /// `-pickTest`: simulate picks against the real library without playing
+    /// anything — 15 one-axis picks at min, middle and max, and four pad picks
+    /// for each of eight directions.
+    private func logPickTest() {
+        guard ProcessInfo.processInfo.arguments.contains("-pickTest") else { return }
+        func run(_ label: String, _ n: Int, _ pick: ([String], String?) -> ScoredTrack?, _ show: (ScoredTrack) -> String) {
+            var played: [String] = [], lastArtist: String?, names: [String] = [], repeats = 0
+            for _ in 0..<n {
+                guard let t = pick(played, lastArtist) else { break }
+                if played.last == t.id { repeats += 1 }
+                played.append(t.id); lastArtist = t.track.artist
+                names.append(show(t))
+            }
+            NSLog("%@", "PICKTEST \(label): \(Set(names).count) distinct of \(names.count), back-to-back repeats \(repeats)")
+            for n in names { NSLog("%@", "PICKTEST   \(n)") }
+        }
+        for target in [1.0, 0.0, 0.5] {
+            run(String(format: "slider rank %.1f", target), 15, { played, artist in
+                VibeEngine.shufflePick(pool, distance: { VibeEngine.axisDistance(self.intensityRank($0.vibe), target: target) },
+                                       played: played, avoidArtist: artist)
+            }, { String(format: "%@ — %@ (int %.2f)", $0.track.name, $0.track.artist, self.intensityRank($0.vibe)) })
+        }
+        let dirs: [(String, Double, Double)] = [("up", 1, 0.5), ("down", 0, 0.5), ("left", 0.5, 0), ("right", 0.5, 1),
+                                                 ("up-left", 1, 0), ("up-right", 1, 1), ("down-left", 0, 0), ("down-right", 0, 1)]
+        for (name, ti, tb) in dirs {
+            run("pad \(name) (\(padWord(ti, tb)))", 4, { played, artist in
+                VibeEngine.shufflePick(pool, distance: { t in
+                    self.padPoint(for: t).map { hypot(VibeEngine.axisDistance($0.0, target: ti),
+                                                      VibeEngine.axisDistance($0.1, target: tb)) }
+                }, played: played, avoidArtist: artist)
+            }, { t in
+                let p = self.padPoint(for: t) ?? (-1, -1)
+                return String(format: "%@ — %@ (int %.2f bright %.2f, valence %.2f)", t.track.name, t.track.artist,
+                              p.0, p.1, t.features?.valence ?? -1)
+            })
+        }
+    }
+
+    private func padWord(_ i: Double, _ b: Double) -> String { DesignStyles.padWord((i, b)) }
+
     /// `-vibeReport`: log where a spread of library songs land on the Adaptive map.
     private func logVibeReport() {
         guard ProcessInfo.processInfo.arguments.contains("-vibeReport") else { return }
@@ -278,7 +399,6 @@ final class MoodSession {
             let features = try await services.features(for: tracks)
             analyzedCount = features.count
             pool = VibeEngine.buildPool(tracks: tracks, features: features)
-            recentlyPlayed = []
             backfillTask?.cancel(); backfillTask = nil
             backfillCharacter()
         } catch {
@@ -289,8 +409,25 @@ final class MoodSession {
 
     /// Picks and immediately plays the next track for the current slider value.
     func playNext() async {
-        guard let pick = VibeEngine.pickNext(target: sliderValue, pool: pool,
-                                             recentlyPlayed: recentlyPlayed) else { return }
+        let target = intensityRank(sliderValue)
+        guard let pick = VibeEngine.shufflePick(pool, distance: { t in
+            VibeEngine.axisDistance(self.intensityRank(t.vibe), target: target)
+        }, played: playedHistory, avoidArtist: nowPlaying?.artist) else { return }
+        #if DEBUG
+        NSLog("%@", String(format: "PICK target %.2f → %@ — %@ (%.2f)", target, pick.track.name, pick.track.artist,
+                           intensityRank(pick.vibe)))
+        #endif
+        await play(pick)
+    }
+
+    /// Songs played (and the one playing), oldest first; kept across launches.
+    private var playedHistory: [String] {
+        var h = recentlyPlayed
+        if let id = nowPlaying?.id, h.last != id { h.append(id) }
+        return h
+    }
+
+    private func play(_ pick: ScoredTrack) async {
         recentlyPlayed.append(pick.track.id)
         let limit = VibeEngine.recencyLimit(poolSize: pool.count)
         if recentlyPlayed.count > limit {
