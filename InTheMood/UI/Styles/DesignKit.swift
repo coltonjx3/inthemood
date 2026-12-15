@@ -335,7 +335,7 @@ final class DesignState {
                 if bub.count > 26 { bub.removeFirst() }
             }
 
-        case .neonTrail:
+        case .neonTrail, .dotGrid:
             let sp = hypot(fvx, fvy)
             if holding && sp > 50 {
                 for _ in 0..<min(3, Int(ceil(sp / 300))) {

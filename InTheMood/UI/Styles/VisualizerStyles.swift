@@ -406,6 +406,10 @@ extension DesignStyles {
         let focusK = pad == nil ? s.press : 0.3 + 0.7 * s.press
         // The beat ripple spreads from the playing song's spot when it has one.
         let origin = pad.flatMap { $0.song }.map(spot) ?? (mx, my)
+        // The neon trail from 23 Neon Trail: where the finger has been in the
+        // last second. Dots it passes over light up, then relax.
+        let T = s.trail.filter { s.time - $0.t < 1.0 }.map { (CGPoint(x: $0.x, y: $0.y), s.time - $0.t) }
+        let lit = T.filter { $0.1 < 0.7 }
         var D = [Path(), Path(), Path(), Path()]
         for j in 0..<rows {
             for i in 0..<cols {
@@ -423,7 +427,13 @@ extension DesignStyles {
                     let lg = exp(-(ld * ld) / 5000) * s.press * min(1, abs(s.fvy) / 300)
                     x += lx / ld * 12 * lg; y += ly / ld * 12 * lg; r += 1.5 * lg
                 }
-                let tier = gg > 0.45 ? 3 : (wave > 0.45 || gg > 0.12) ? 2 : lib > 0.35 ? 1 : 0
+                var glow = 0.0
+                for (p, age) in lit where abs(p.x - x) < 40 && abs(p.y - y) < 40 {
+                    let dd = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)
+                    glow = max(glow, exp(-dd / 500) * (1 - age / 0.7))
+                }
+                r += 3 * glow
+                let tier = (gg > 0.45 || glow > 0.6) ? 3 : (wave > 0.45 || gg > 0.12 || glow > 0.2) ? 2 : lib > 0.35 ? 1 : 0
                 D[tier].circle(x, y, r)
             }
         }
@@ -431,6 +441,24 @@ extension DesignStyles {
         c.fill(D[1], rgb(acc, 0.6))
         c.fill(D[2], rgb(acc))
         c.fill(D[3], .white)
+        // The ribbon: layered strokes, widest and faintest first (no filters),
+        // tapering as it ages; sparks fly off with speed and fall.
+        if T.count > 1 {
+            func seg(_ a0: Double, _ a1: Double) -> Path {
+                var p = Path(); p.smooth(T.filter { $0.1 >= a0 - 0.04 && $0.1 <= a1 + 0.04 }.map(\.0)); return p
+            }
+            let young = seg(0, 0.2), mid = seg(0.2, 0.55), old = seg(0.55, 1.0)
+            c.stroke(old, rgb(acc, 0.12), 12); c.stroke(old, rgb(acc, 0.45), 4)
+            c.stroke(mid, rgb(acc, 0.15), 22); c.stroke(mid, rgb(acc, 0.8), 8)
+            c.stroke(young, rgb(acc, 0.2), 30); c.stroke(young, rgb(acc), 14); c.stroke(young, .white, 6)
+        }
+        var S = [Path(), Path()]
+        for sp in s.sparks {
+            let a = s.time - sp.4
+            if a < 0.7 { S[a < 0.3 ? 0 : 1].circle(sp.0 + sp.2 * a, sp.1 + sp.3 * a + 420 * a * a, sp.5 * (1 - a / 0.7) + 0.6) }
+        }
+        c.fill(S[1], rgb(acc, 0.6))
+        c.fill(S[0], .white)
         if let pad {
             // Where the playing song sits, and the target while holding.
             if let song = pad.song {
