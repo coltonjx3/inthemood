@@ -404,11 +404,13 @@ extension DesignStyles {
         // Dots swell round the pad's target (strongly while holding), else the finger.
         let focus = pad.map { spot($0.point) } ?? (s.fx, s.fy)
         let focusK = pad == nil ? s.press : 0.3 + 0.7 * s.press
+        // The beat ripple spreads from the playing song's spot when it has one.
+        let origin = pad.flatMap { $0.song }.map(spot) ?? (mx, my)
         var D = [Path(), Path(), Path(), Path()]
         for j in 0..<rows {
             for i in 0..<cols {
                 var x = gx + Double(i) * 34, y = gy + Double(j) * 34
-                let dc = hypot(x - mx, y - my)
+                let dc = hypot(x - origin.0, y - origin.1)
                 let wave = pow(max(0, sin(dc * 0.03 - s.beat * tw)), 3) * (0.35 + 0.65 * inten)
                     + (1 - dropK) * max(0, 1 - abs(dc - dropK * 520) / 60)
                 let dx = x - focus.0, dy = y - focus.1, d = max(hypot(dx, dy), 1)
