@@ -134,7 +134,7 @@ struct DesignPlayerView: View {
             state.step(date: date, v: v, bpm: mood.beatBPM(isDragging: isDragging),
                        songBeat: mood.beatPosition(at: date), playing: playing, style: style, travel: dragTravel)
         }
-        var frame = DesignFrame(s: state, L: L, v: v, live: !reduceMotion,
+        var frame = DesignFrame(t: date.timeIntervalSinceReferenceDate, s: state, L: L, v: v, live: !reduceMotion,
                            source: services.source?.title ?? "In the Mood",
                            title: Self.short(mood.nowPlaying?.name ?? "Press and hold to start"),
                            artist: mood.nowPlaying?.artist ?? (mood.isPreparing ? "Reading your library…" : "Your whole library"),

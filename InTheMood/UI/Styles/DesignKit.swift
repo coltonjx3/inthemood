@@ -413,6 +413,10 @@ final class DesignState {
 
 /// Values every style's draw function gets for one frame.
 struct DesignFrame {
+    /// The frame's timestamp. Everything else that moves lives in `s`, a
+    /// class SwiftUI can't see into: without a value that changes every
+    /// frame, SwiftUI decides the Canvas is unchanged and skips redrawing it.
+    let t: Double
     let s: DesignState
     /// The design space (402 × 874 on a phone, the screen elsewhere).
     let L: DesignLayout
