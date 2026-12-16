@@ -133,6 +133,7 @@ enum ReccoBeatsAPI {
     private static func fetch(_ url: URL) async throws -> Data {
         var attempt = 0
         while true {
+            try Task.checkCancellation()
             try await ReccoBeatsGate.shared.waitTurn()
             let (data, response) = try await URLSession.shared.data(from: url)
             let http = response as? HTTPURLResponse

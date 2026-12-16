@@ -48,6 +48,10 @@ struct LibraryLoadingView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
                         .contentTransition(.opacity)
+                    Button("Cancel", action: cancel)
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                        .padding(.top, 8)
                 }
             }
             .frame(maxWidth: shape.isPhone ? .infinity : 420)
@@ -55,6 +59,13 @@ struct LibraryLoadingView: View {
         }
         .sheet(isPresented: $showSourcePicker) { SourcePickerView() }
         .task(id: attempt) { await loadEverything() }
+    }
+
+    /// Backs out to the connect screen. Tempos read so far are kept, so
+    /// starting again later picks up where this left off.
+    private func cancel() {
+        mood.reset()
+        services.disconnect()
     }
 
     private func loadEverything() async {

@@ -86,6 +86,11 @@ struct PlayerMenu: View {
                 }
                 Label("\(mood.analyzedCount) of \(mood.totalCount) tracks have a tempo",
                       systemImage: "waveform")
+                if mood.isPreparing {
+                    Button("Stop reading library", systemImage: "stop.circle") {
+                        mood.stopPreparing()
+                    }
+                }
             }
             #if DEBUG
             if mood.demoNowPlaying != nil {

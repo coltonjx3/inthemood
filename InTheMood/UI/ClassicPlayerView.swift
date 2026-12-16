@@ -199,9 +199,15 @@ struct ClassicPlayerView: View {
     @ViewBuilder
     private var statusLine: some View {
         if let analysis = services.analysisStatus {
-            Label(analysis, systemImage: "waveform")
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.7))
+            HStack(spacing: 10) {
+                Label(analysis, systemImage: "waveform")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.7))
+                Button("Stop") { mood.stopPreparing() }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .accessibilityLabel("Stop reading your library")
+            }
         } else if let message = services.statusMessage ?? mood.prepareError {
             Label(message, systemImage: "exclamationmark.circle")
                 .font(.footnote)

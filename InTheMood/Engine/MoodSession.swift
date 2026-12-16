@@ -109,6 +109,8 @@ final class MoodSession {
     private(set) var totalCount = 0
     private(set) var isPreparing = false
     @ObservationIgnored private var prepareGeneration = 0
+    @ObservationIgnored private var prepareTask: Task<Void, Never>?
+    @ObservationIgnored private var preparingTracks: [LibraryTrack] = []
     var prepareError: String?
 
     /// Bumped each time a new track is started — drives the "drop" animation.
@@ -428,10 +430,38 @@ final class MoodSession {
     /// Fetches/caches audio features for the tracks and builds the scored pool.
     /// The pool fills in as features arrive, so songs can play before the
     /// whole library is read.
+    /// Runs on its own task so `stopPreparing()` can cancel it from anywhere.
     func prepare(tracks: [LibraryTrack]) async {
         prepareGeneration += 1
         let generation = prepareGeneration
+        prepareTask?.cancel()
+        preparingTracks = tracks
         isPreparing = true
+        let work = Task { await runPrepare(tracks: tracks, generation: generation) }
+        prepareTask = work
+        await work.value
+    }
+
+    /// Stops reading the library. Songs already read stay playable (and
+    /// saved, so the next read carries on from here).
+    func stopPreparing() {
+        guard isPreparing else { return }
+        prepareGeneration += 1
+        prepareTask?.cancel(); prepareTask = nil
+        isPreparing = false
+        let tracks = preparingTracks
+        guard pool.isEmpty, !tracks.isEmpty else { return }
+        // Not enough for a pool yet: use whatever got read.
+        let generation = prepareGeneration
+        Task {
+            let hits = await FeatureCache.shared.lookup(tracks.map(\.featureKey)).hits
+            guard generation == prepareGeneration, pool.isEmpty, !hits.isEmpty else { return }
+            analyzedCount = hits.count
+            pool = VibeEngine.buildPool(tracks: tracks, features: hits)
+        }
+    }
+
+    private func runPrepare(tracks: [LibraryTrack], generation: Int) async {
         prepareError = nil
         defer { if generation == prepareGeneration { isPreparing = false } }
 
@@ -518,6 +548,8 @@ final class MoodSession {
     }
 
     func reset() {
+        stopPreparing()
+        prepareGeneration += 1  // and don't fill the pool back in
         pool = []
         recentlyPlayed = []
         analyzedCount = 0
