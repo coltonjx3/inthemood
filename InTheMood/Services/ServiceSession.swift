@@ -26,6 +26,11 @@ final class ServiceSession {
 
     /// Progress line for first-time Apple Music analysis ("Matching tracks… 12/500").
     private(set) var analysisStatus: String?
+    /// The same progress as numbers (songs read, songs in all), for BackgroundSync.
+    @ObservationIgnored private(set) var analysisProgress: (done: Int, total: Int)?
+    /// Called when a tempo read starts (true, songs to read) and when it ends
+    /// (false, songs still unread — 0 when it ran to the end).
+    @ObservationIgnored var onAnalysisRunning: ((Bool, Int) -> Void)?
 
     var onTrackEnded: (() -> Void)? {
         didSet {
@@ -308,11 +313,17 @@ final class ServiceSession {
             partial?(hits)
         }
 
+        var finished = false
+        defer {
+            analysisStatus = nil
+            analysisProgress = nil
+            if service != nil { analysisRunning(false, finished ? 0 : missTracks.count) }
+        }
         switch service {
         case .spotify:
             var done = 0
-            analysisStatus = Self.readingStatus(cached, total)
-            defer { analysisStatus = nil }
+            reading(cached, total)
+            analysisRunning(true, missTracks.count)
             let ids = missTracks.map(\.id)
             let keyByID = Dictionary(missTracks.map { ($0.id, $0.featureKey) }, uniquingKeysWith: { a, _ in a })
             try await ReccoBeatsAPI.forEachBatch(ids) { chunk, found in
@@ -321,25 +332,31 @@ final class ServiceSession {
                 var entries: [String: AudioFeatures?] = [:]
                 for id in chunk { if let key = keyByID[id] { entries[key] = .some(found[id]) } }
                 await landed(entries)
-                analysisStatus = Self.readingStatus(cached + done, total)
+                reading(cached + done, total)
             } fetch: { chunk in
                 try await ReccoBeatsAPI.batchBySpotifyID(chunk)
             }
         case .appleMusic:
-            analysisStatus = Self.readingStatus(cached, total)
-            defer { analysisStatus = nil }
+            reading(cached, total)
+            analysisRunning(true, missTracks.count)
             try await AppleMusicFeatureFetcher.fetch(tracks: missTracks) { done, _ in
-                self.analysisStatus = Self.readingStatus(cached + done, total)
+                self.reading(cached + done, total)
             } onRound: { entries in
                 await landed(entries)
             }
         case nil:
             break
         }
+        finished = true
         return hits
     }
 
-    private static func readingStatus(_ done: Int, _ total: Int) -> String {
-        "Reading tempos… \(done.formatted()) of \(total.formatted()) songs"
+    private func reading(_ done: Int, _ total: Int) {
+        analysisProgress = (done, total)
+        analysisStatus = "Reading tempos… \(done.formatted()) of \(total.formatted()) songs"
+    }
+
+    private func analysisRunning(_ running: Bool, _ songsLeft: Int) {
+        onAnalysisRunning?(running, songsLeft)
     }
 }

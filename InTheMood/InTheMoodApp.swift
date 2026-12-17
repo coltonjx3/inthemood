@@ -4,6 +4,8 @@ import SwiftUI
 struct InTheMoodApp: App {
     @State private var services: ServiceSession
     @State private var mood: MoodSession
+    /// Keeps the library read going when the app isn't on screen.
+    private let backgroundSync: BackgroundSync
 
     init() {
         // One-time: earlier versions defaulted to a single source; the tempo
@@ -39,6 +41,7 @@ struct InTheMoodApp: App {
             defaults.set(args[i + 1], forKey: PlayerStyle.storageKey)
         }
         #endif
+        backgroundSync = BackgroundSync(services: services, mood: mood)
         _services = State(initialValue: services)
         _mood = State(initialValue: mood)
     }

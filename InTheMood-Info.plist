@@ -20,5 +20,15 @@
 	<array>
 		<string>spotify</string>
 	</array>
+	<!-- Library sync in the background (Services/BackgroundSync.swift). -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.jx3software.inthemood.sync.continue</string>
+		<string>com.jx3software.inthemood.sync.later</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
 </dict>
 </plist>
