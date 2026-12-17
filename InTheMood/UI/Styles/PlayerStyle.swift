@@ -92,6 +92,18 @@ struct PlayerMenu: View {
                     }
                 }
             }
+            Section {
+                Label(services.beatSync.statusLine(for: services.nowPlayingKey), systemImage: "metronome")
+                // Fine-tune for speaker or Bluetooth delay; the menu stays open while tapping.
+                Button("Beats earlier (now \(Int(services.beatSync.offsetMs)) ms)", systemImage: "backward.frame") {
+                    services.beatSync.offsetMs += 10
+                }
+                .menuActionDismissBehavior(.disabled)
+                Button("Beats later", systemImage: "forward.frame") {
+                    services.beatSync.offsetMs -= 10
+                }
+                .menuActionDismissBehavior(.disabled)
+            }
             #if DEBUG
             if mood.demoNowPlaying != nil {
                 Button("Leave demo", systemImage: "xmark.circle", role: .destructive) {

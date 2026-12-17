@@ -65,13 +65,19 @@ struct Track: Decodable, Hashable {
     let artists: [Artist]?
     let album: Album?
     let isLocal: Bool?
+    /// Length and ISRC identify the exact recording when looking for a preview.
+    let durationMs: Int?
+    let externalIDs: ExternalIDs?
 
     struct Artist: Decodable, Hashable { let name: String }
     struct Album: Decodable, Hashable { let images: [SpotifyImage]? }
+    struct ExternalIDs: Decodable, Hashable { let isrc: String? }
 
     enum CodingKeys: String, CodingKey {
         case id, name, uri, artists, album
         case isLocal = "is_local"
+        case durationMs = "duration_ms"
+        case externalIDs = "external_ids"
     }
 
     var artistNames: String { artists?.map(\.name).joined(separator: ", ") ?? "" }
@@ -83,7 +89,7 @@ extension LibraryTrack {
     init?(_ track: Track?) {
         guard let track, track.isLocal != true,
               let id = track.id, let uri = track.uri else { return nil }
-        self.init(service: .spotify, id: id, uri: uri, isrc: nil, durationMs: nil,
+        self.init(service: .spotify, id: id, uri: uri, isrc: track.externalIDs?.isrc, durationMs: track.durationMs,
                   name: track.name, artist: track.artistNames, artworkURL: track.artworkURL)
     }
 }

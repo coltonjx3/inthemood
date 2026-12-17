@@ -383,8 +383,9 @@ final class MoodSession {
     #endif
 
     /// How far into the playing song we are, in beats (fractional). Uses the
-    /// song's real beat grid when the service has one, else its tempo and
-    /// playback position — in that case the first beat is assumed at 0:00.
+    /// song's real beat grid when there is one (from the service, or worked
+    /// out from a preview by BeatSync), else its tempo and playback position —
+    /// in that case the first beat is assumed at 0:00.
     /// nil when no song with a known tempo is playing.
     func beatPosition(at date: Date) -> Double? {
         #if DEBUG
@@ -394,9 +395,13 @@ final class MoodSession {
             return seconds * Double(bpm) / 60
         }
         #endif
-        guard let seconds = services.playbackPosition(at: date) else { return nil }
+        guard let position = services.playbackPosition(at: date) else { return nil }
+        let seconds = position + services.beatSync.offsetMs / 1000
         if let beats = services.beatTimes, beats.count > 1 {
             return Self.beatIndex(seconds, in: beats)
+        }
+        if let grid = services.beatGrid {
+            return grid.beatPosition(at: seconds)
         }
         guard let id = nowPlaying?.id, let bpm = tempoByID[id] else { return nil }
         return seconds * bpm / 60
@@ -543,6 +548,8 @@ final class MoodSession {
             return
         }
         #endif
+        // Start finding this song's real beats while it starts playing.
+        services.beatSync.prepare(pick.track, hintBPM: pick.tempo)
         await services.play(track: pick.track)
         dropCount += 1
     }

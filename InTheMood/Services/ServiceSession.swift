@@ -15,6 +15,8 @@ final class ServiceSession {
     let amAuth: AppleMusicAuth
     let amLibrary: AppleMusicLibrary
     let amPlayback: AppleMusicPlayback
+    /// Works out real beat grids from song previews (see Beats/).
+    let beatSync = BeatSync()
 
     private(set) var service: MusicService? {
         didSet {
@@ -48,6 +50,12 @@ final class ServiceSession {
         } else if auth.isAuthorized {
             // Pre-Apple-Music installs: Spotify tokens exist but no service was persisted.
             service = .spotify
+        }
+
+        // Libraries saved before tracks carried a length and ISRC: ask Spotify.
+        beatSync.spotifyLookup = { id in
+            guard let track: Track = try? await api.get(SpotifyAPI.endpoint("tracks/\(id)")) else { return nil }
+            return (track.externalIDs?.isrc, track.durationMs)
         }
     }
 
@@ -211,6 +219,17 @@ final class ServiceSession {
     /// Real beat times for the playing song, when the service provides them.
     var beatTimes: [Double]? {
         service == .spotify ? spotifyPlayback.beatTimes : nil
+    }
+
+    /// Cache key of the playing song ("sp:<id>" / "am:<id>").
+    var nowPlayingKey: String? {
+        guard let service, let id = nowPlaying?.id else { return nil }
+        return "\(service.cachePrefix):\(id)"
+    }
+
+    /// Beat grid worked out from a preview of the playing song, once ready.
+    var beatGrid: BeatGrid? {
+        nowPlayingKey.flatMap { beatSync.grid(for: $0) }
     }
 
     var statusMessage: String? {
