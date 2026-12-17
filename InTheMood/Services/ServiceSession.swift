@@ -252,6 +252,17 @@ final class ServiceSession {
         }
     }
 
+    /// Back from Spotify (or the app became active): start the pick that was
+    /// waiting for a Spotify device. Apple Music never waits.
+    func resumePendingStart() async {
+        if service == .spotify { await spotifyPlayback.resumePendingStart() }
+    }
+
+    /// `in-the-mood://callback` from the Spotify app after a one-tap start.
+    func handleOpenURL(_ url: URL) {
+        if service == .spotify { spotifyPlayback.handleOpenURL(url) }
+    }
+
     func togglePlayPause() async {
         switch service {
         case .spotify: await spotifyPlayback.togglePlayPause()

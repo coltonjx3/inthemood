@@ -94,14 +94,16 @@ extension LibraryTrack {
     }
 }
 
-struct Device: Decodable {
+struct Device: Decodable, Hashable {
     let id: String?
     let name: String
     let isActive: Bool
     let isRestricted: Bool?
+    /// "Smartphone", "Computer", "Speaker", "TV", …
+    let type: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name
+        case id, name, type
         case isActive = "is_active"
         case isRestricted = "is_restricted"
     }
@@ -109,6 +111,20 @@ struct Device: Decodable {
 
 struct DevicesResponse: Decodable {
     let devices: [Device]
+}
+
+extension Device {
+    /// SF Symbol for the device's kind, for the "Play on…" menu.
+    var symbol: String {
+        switch type?.lowercased() {
+        case "smartphone": "iphone"
+        case "computer": "laptopcomputer"
+        case "tablet": "ipad"
+        case "tv", "stb", "castvideo": "tv"
+        case "automobile": "car"
+        default: "hifispeaker"
+        }
+    }
 }
 
 /// `GET /audio-analysis/{id}` — only the beat grid is used. Spotify closed

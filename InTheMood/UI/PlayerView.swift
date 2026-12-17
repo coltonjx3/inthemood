@@ -7,9 +7,22 @@ struct PlayerView: View {
     @Environment(MoodSession.self) private var mood
     @AppStorage(PlayerStyle.storageKey) private var styleRaw = PlayerStyle.current.rawValue
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSourcePicker = false
+    /// The start card's close button; it comes back next time the player opens.
+    @State private var startHidden = false
 
     private var style: PlayerStyle { PlayerStyle.saved(styleRaw) }
+
+    /// Nothing playing yet (or a pick waiting for Spotify): show the way in.
+    private var showStart: Bool {
+        #if DEBUG
+        if mood.demoNowPlaying != nil { return false }
+        #endif
+        guard !startHidden, services.service != nil else { return false }
+        let waiting = services.service == .spotify && services.spotifyPlayback.pendingTrack != nil
+        return mood.nowPlaying == nil || waiting
+    }
 
     var body: some View {
         Group {
@@ -20,6 +33,22 @@ struct PlayerView: View {
                 DesignPlayerView(style: style, showSourcePicker: $showSourcePicker)
                     .id(style)
             }
+        }
+        .overlay(alignment: .bottom) {
+            if showStart {
+                StartCard {
+                    services.spotifyPlayback.cancelPendingStart()
+                    startHidden = true
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: showStart)
+        .onChange(of: scenePhase) { _, phase in
+            // Back from Spotify: start the pick that was waiting for it.
+            if phase == .active { Task { await services.resumePendingStart() } }
         }
         .preferredColorScheme(style == .elastic ? .light : .dark)
         .sheet(isPresented: $showSourcePicker) {

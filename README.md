@@ -41,8 +41,11 @@ immediately switches to a track whose tempo + energy match.
 2. Click **Create app** and fill in:
    - **App name / description**: anything (e.g. "In the Mood").
    - **Redirect URI**: `in-the-mood://callback` — must match exactly.
-   - **Which API/SDKs are you planning to use?**: check **Web API**.
-   - If asked for an iOS bundle ID: `com.jx3software.inthemood`.
+   - **Which API/SDKs are you planning to use?**: check **Web API** and
+     **iOS**.
+   - Under the app's **iOS** settings, add the bundle ID
+     `com.jx3software.inthemood`. The one-tap start (Spotify iOS SDK) is
+     refused without it.
 3. Save, open the app's **Settings**, and copy the **Client ID**
    (no client secret needed — the app uses PKCE).
 4. Paste it into [`InTheMood/AppConfig.swift`](InTheMood/AppConfig.swift):
@@ -83,11 +86,25 @@ connect.
 
 ## Notes & limitations
 
-- If no Spotify device is active, the app deep-links to the Spotify app to
-  wake it, then transfers playback. Worst case, open Spotify and press play
-  once — then everything works.
-- The simulator can't install Spotify, but playback still works from the
-  simulator: it controls Spotify on your Mac/phone.
+- **Starting.** While nothing is playing, the player shows a **Start
+  listening** card. It picks a song for the current mood and plays it.
+  Under the button it says where: "Plays on <device>" when a Spotify
+  Connect device is open (phone, Mac, speaker; the Web API starts it there
+  with no app switch), with **Change** to pick another. The ⋯ menu has the
+  same **Play on…** list (`PUT /me/player` moves playback).
+- **No Spotify device open.** The app uses the Spotify iOS SDK
+  (`SPTAppRemote.authorizeAndPlayURI`, added with Swift Package Manager):
+  Spotify opens for a moment, starts the song and returns to
+  `in-the-mood://callback`. From then on the phone is a Connect device and
+  everything runs on the Web API again; the App Remote connection isn't
+  kept. The first time, Spotify asks you to allow In the Mood.
+- **If that can't work** (Spotify not installed, or it didn't start within
+  ~8 s of coming back), the card switches to **Open Spotify to start**, with
+  an **Open Spotify** button (or **Get Spotify** to the App Store). When
+  you come back to In the Mood, the waiting song starts by itself.
+- The simulator can't install Spotify, so there it always shows the "Open
+  Spotify" card, unless Spotify is open on your Mac or phone, in which case
+  it plays there.
 - "Everything" mode caps at 2,000 tracks (see `AppConfig.maxTracks`).
 - Vibe tuning knobs: match mode and tempo range in `AppConfig.swift`, blend weights in `VibeEngine.swift`.
 - Visuals pulse on the playing song's beat, timed from its tempo and playback position (Spotify's beat-grid endpoint is closed to this app, so the first beat is assumed at 0:00).

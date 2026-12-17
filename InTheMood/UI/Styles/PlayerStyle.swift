@@ -77,12 +77,10 @@ struct PlayerMenu: View {
                 showSourcePicker = true
             }
             Section {
-                if let device = services.deviceName {
-                    Label("Playing on \(device)", systemImage: "hifispeaker")
-                } else if services.service == .appleMusic {
+                if services.service == .appleMusic {
                     Label("Playing in-app via Apple Music", systemImage: "iphone")
                 } else if services.service == .spotify {
-                    Label("Open Spotify once so a device is available", systemImage: "info.circle")
+                    SpotifyDeviceMenu()
                 }
                 Label("\(mood.analyzedCount) of \(mood.totalCount) tracks have a tempo",
                       systemImage: "waveform")

@@ -46,6 +46,10 @@ struct InTheMoodApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // Spotify comes back here after a one-tap start (SpotifyHandoff).
+                // Spotify sign-in uses the same scheme, but ASWebAuthenticationSession
+                // catches that callback itself, so it never arrives here.
+                .onOpenURL { services.handleOpenURL($0) }
                 .environment(services)
                 .environment(mood)
                 .preferredColorScheme(.dark)
